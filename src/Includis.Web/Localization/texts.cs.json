@@ -44,5 +44,12 @@
   "terminal.language": "Jazyk",
   "terminal.cancel": "Zrušit",
   "terminal.since": "od",
-  "terminal.article": "Artikl"
+  "terminal.article": "Artikl",
+  "terminal.loginBadge": "Průkaz",
+  "terminal.loginPassword": "Uživatel a heslo",
+  "terminal.personnelNumber": "Osobní číslo",
+  "terminal.username": "Uživatelské jméno",
+  "terminal.password": "Heslo",
+  "terminal.anonymous": "Účtování možné bez přihlášení",
+  "terminal.unknownUser": "Přihlášení se nezdařilo"
 }

@@ -40,6 +40,19 @@ Im Betrieb (`appsettings.json`, Abschnitt `Includis`):
 
 `dotnet publish -c Release -r linux-x64 --self-contained false` und als systemd-Dienst starten (`Type=simple`, `ExecStart=/usr/bin/dotnet /opt/includis/Includis.Web.dll`). Die Pipeline baut und testet bereits unter Linux.
 
+## Anmeldung am Werkstatt-Terminal
+
+Unter Einstellungen → „Anmeldung am Werkstatt-Terminal“ legt der Kunde fest, welche Arten erlaubt sind:
+
+| Art | Hinweis |
+| --- | --- |
+| Ausweis | Der RFID-Leser liefert einen Code (Tastatur-Emulation), der beim Benutzer hinterlegt ist. |
+| Benutzername und Kennwort | Wie im Büro. |
+| Personalnummer | Ohne Kennwort; schützt nur gegen Versehen, nicht gegen Missbrauch. |
+| Ohne Anmeldung | Alle Werkstatt-Tätigkeiten sind für jeden am Terminal möglich; Buchungen tragen keinen Namen. Wer sich trotzdem anmeldet, bucht mit Namen. |
+
+Die API nimmt bei Terminal-Buchungen `rfid` oder `personnelNumber` an.
+
 ## Edge-Collector
 
 `appsettings.json` des Edge-Collectors:

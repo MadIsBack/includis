@@ -15,11 +15,11 @@ public sealed record SignalDto(DateTimeOffset Timestamp, SignalKind Kind, double
 
 public sealed record SignalBatch(string Machine, List<SignalDto> Signals);
 
-public sealed record TransitionRequest(OrderStatus Status, string? Rfid, Guid? ReasonId);
+public sealed record TransitionRequest(OrderStatus Status, string? Rfid, Guid? ReasonId, string? PersonnelNumber = null);
 
-public sealed record AssignStopRequest(DateTimeOffset Start, DateTimeOffset End, Guid ReasonId, string? Rfid);
+public sealed record AssignStopRequest(DateTimeOffset Start, DateTimeOffset End, Guid ReasonId, string? Rfid, string? PersonnelNumber = null);
 
-public sealed record ScrapRequest(long Quantity, Guid? ReasonId, string? Rfid);
+public sealed record ScrapRequest(long Quantity, Guid? ReasonId, string? Rfid, string? PersonnelNumber = null);
 
 /// <summary>
 /// REST-API für Edge-Collector, ERP, Kunden-Dashboards und Partner. Zugriff mit angemeldetem Benutzer
@@ -77,7 +77,7 @@ public static class ApiEndpoints
                 return Results.NotFound();
             }
 
-            var user = Actor(http, a, req.Rfid);
+            var user = Actor(http, a, req.Rfid, req.PersonnelNumber);
             if (!Allowed(http, a, user, Activities.DowntimeBook, m.PlantId))
             {
                 return Results.Forbid();
@@ -102,7 +102,7 @@ public static class ApiEndpoints
                 return Results.NotFound();
             }
 
-            var user = Actor(http, a, req.Rfid);
+            var user = Actor(http, a, req.Rfid, req.PersonnelNumber);
             var activity = req.Status switch
             {
                 OrderStatus.Setup => Activities.OrderSetup,
@@ -117,7 +117,7 @@ public static class ApiEndpoints
         api.MapPost("/orders/{id:guid}/scrap", (Guid id, ScrapRequest req, HttpContext http, IncludisData d, OrderService s, AccessService a) =>
         {
             var order = d.Orders.Get(id);
-            var user = Actor(http, a, req.Rfid);
+            var user = Actor(http, a, req.Rfid, req.PersonnelNumber);
             return order is null ? Results.NotFound()
                 : Allowed(http, a, user, Activities.ScrapBook, order.PlantId) ? Results.Ok(s.BookScrap(id, req.Quantity, req.ReasonId, user?.Id))
                 : Results.Forbid();
@@ -217,8 +217,9 @@ public static class ApiEndpoints
         return new TimeInterval(start, end);
     }
 
-    private static User? Actor(HttpContext http, AccessService access, string? rfid) =>
-        rfid is not null ? access.ByRfid(rfid)
+    private static User? Actor(HttpContext http, AccessService access, string? rfid, string? personnelNumber = null) =>
+        rfid is not null ? access.TerminalLogin(TerminalLoginMethod.Badge, rfid)
+        : personnelNumber is not null ? access.TerminalLogin(TerminalLoginMethod.PersonnelNumber, personnelNumber)
         : Guid.TryParse(http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? new User(id, string.Empty, string.Empty)
         : null;
 

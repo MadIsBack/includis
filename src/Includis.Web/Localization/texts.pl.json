@@ -44,5 +44,12 @@
   "terminal.language": "Język",
   "terminal.cancel": "Anuluj",
   "terminal.since": "od",
-  "terminal.article": "Artykuł"
+  "terminal.article": "Artykuł",
+  "terminal.loginBadge": "Identyfikator",
+  "terminal.loginPassword": "Użytkownik i hasło",
+  "terminal.personnelNumber": "Numer osobowy",
+  "terminal.username": "Nazwa użytkownika",
+  "terminal.password": "Hasło",
+  "terminal.anonymous": "Rejestracja możliwa bez logowania",
+  "terminal.unknownUser": "Logowanie nie powiodło się"
 }

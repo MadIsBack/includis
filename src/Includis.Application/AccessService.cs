@@ -18,6 +18,39 @@ public sealed class AccessService(IncludisData data)
             ? null
             : data.Users.All().FirstOrDefault(u => u.IsActive && u.RfidCode == code.Trim());
 
+    public User? ByPersonnelNumber(string number) =>
+        string.IsNullOrWhiteSpace(number)
+            ? null
+            : data.Users.All().FirstOrDefault(u => u.IsActive && u.PersonnelNumber == number.Trim());
+
+    /// <summary>Tätigkeiten, die am Werkstatt-Terminal ohne Anmeldung möglich sind, wenn das erlaubt ist.</summary>
+    public static IReadOnlyList<string> TerminalActivities { get; } =
+        [Activities.OrderSetup, Activities.OrderStart, Activities.OrderInterrupt, Activities.OrderFinish, Activities.ScrapBook, Activities.DowntimeBook];
+
+    /// <summary>
+    /// Anmeldung am Terminal je nach erlaubter Art. Gibt den Benutzer zurück oder <c>null</c>.
+    /// </summary>
+    public User? TerminalLogin(TerminalLoginMethod method, string identifier, string? password = null)
+    {
+        var options = data.Settings.TerminalLogin;
+        return method switch
+        {
+            TerminalLoginMethod.Badge when options.Badge => ByRfid(identifier),
+            TerminalLoginMethod.Password when options.Password => Login(identifier, password ?? string.Empty),
+            TerminalLoginMethod.PersonnelNumber when options.PersonnelNumber => ByPersonnelNumber(identifier),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Berechtigung am Terminal: angemeldeter Benutzer nach seinen Rollen; ohne Anmeldung nur Werkstatt-Tätigkeiten
+    /// und nur, wenn der Betrieb ohne Anmeldung erlaubt ist.
+    /// </summary>
+    public bool CanOnTerminal(User? user, string activity, Guid plantId) =>
+        user is not null
+            ? Can(user.Id, activity, plantId)
+            : data.Settings.TerminalLogin.Anonymous && TerminalActivities.Contains(activity);
+
     public bool Can(Guid userId, string activity, Guid plantId) =>
         Authorization.IsAllowed(userId, activity, plantId, data.RoleAssignments.All(), data.Roles.All().ToDictionary(r => r.Id));
 
@@ -26,6 +59,13 @@ public sealed class AccessService(IncludisData data)
         var roleIds = data.RoleAssignments.All().Where(a => a.UserId == userId).Select(a => a.RoleId).ToHashSet();
         return [.. data.Roles.All().Where(r => roleIds.Contains(r.Id)).SelectMany(r => r.Activities).Distinct()];
     }
+}
+
+public enum TerminalLoginMethod
+{
+    Badge,
+    Password,
+    PersonnelNumber,
 }
 
 /// <summary>Legt beim ersten Start die Grunddaten an.</summary>
@@ -95,7 +135,7 @@ public static class Seed
             data.Orders.Save(new ProductionOrder(Guid.NewGuid(), plant.Id, "FA-1001", article.Id, m1.Id, 5000, TimeSpan.FromSeconds(12), 2) { ToolId = tool.Id, Operation = "10" });
             data.Orders.Save(new ProductionOrder(Guid.NewGuid(), plant.Id, "FA-1002", article.Id, m2.Id, 3000, TimeSpan.FromSeconds(12), 2) { Operation = "10" });
 
-            var werker = new User(Guid.NewGuid(), "werker", "Max Werker") { RfidCode = "0001", PasswordHash = PasswordHasher.Hash("werker") };
+            var werker = new User(Guid.NewGuid(), "werker", "Max Werker") { RfidCode = "0001", PersonnelNumber = "1001", PasswordHash = PasswordHasher.Hash("werker") };
             data.Users.Save(werker);
             data.RoleAssignments.Save(new RoleAssignment(Guid.NewGuid(), werker.Id, data.Roles.All().First(r => r.Name == "Werker").Id, []));
         }

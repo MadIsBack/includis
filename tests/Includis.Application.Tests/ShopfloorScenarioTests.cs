@@ -209,3 +209,58 @@ public class ImportAndStorageTests
         Assert.False(access.Can(Guid.NewGuid(), Core.Security.Activities.OrderStart, f.Machine.PlantId));
     }
 }
+
+public class TerminalLoginTests
+{
+    private static (Fixture F, AccessService Access, Core.Security.User Werker) Setup()
+    {
+        var f = new Fixture();
+        var werker = new Core.Security.User(Guid.NewGuid(), "mmuster", "Max Muster")
+        {
+            RfidCode = "A1B2", PersonnelNumber = "4711", PasswordHash = Core.Security.PasswordHasher.Hash("geheim123"),
+        };
+        f.Data.Users.Save(werker);
+        var role = f.Data.Roles.All().Single(r => r.Name == "Werker");
+        f.Data.RoleAssignments.Save(new Core.Security.RoleAssignment(Guid.NewGuid(), werker.Id, role.Id, []));
+        return (f, new AccessService(f.Data), werker);
+    }
+
+    [Fact]
+    public void Anmeldung_per_Ausweis_Personalnummer_oder_Kennwort()
+    {
+        var (_, access, werker) = Setup();
+
+        Assert.Equal(werker.Id, access.TerminalLogin(TerminalLoginMethod.Badge, "A1B2")!.Id);
+        Assert.Equal(werker.Id, access.TerminalLogin(TerminalLoginMethod.PersonnelNumber, " 4711 ")!.Id);
+        Assert.Equal(werker.Id, access.TerminalLogin(TerminalLoginMethod.Password, "mmuster", "geheim123")!.Id);
+        Assert.Null(access.TerminalLogin(TerminalLoginMethod.Password, "mmuster", "falsch"));
+        Assert.Null(access.TerminalLogin(TerminalLoginMethod.PersonnelNumber, "9999"));
+    }
+
+    [Fact]
+    public void Abgeschaltete_Anmeldeart_ist_gesperrt()
+    {
+        var (f, access, _) = Setup();
+        f.Data.SaveSettings(f.Data.Settings with { TerminalLogin = new TerminalLoginOptions { PersonnelNumber = false } });
+
+        Assert.Null(access.TerminalLogin(TerminalLoginMethod.PersonnelNumber, "4711"));
+        Assert.NotNull(access.TerminalLogin(TerminalLoginMethod.Badge, "A1B2"));
+    }
+
+    [Fact]
+    public void Ohne_Anmeldung_nur_Werkstatt_Taetigkeiten_und_nur_wenn_erlaubt()
+    {
+        var (f, access, werker) = Setup();
+        var plant = f.Machine.PlantId;
+
+        Assert.False(access.CanOnTerminal(null, Core.Security.Activities.OrderStart, plant));
+
+        f.Data.SaveSettings(f.Data.Settings with { TerminalLogin = new TerminalLoginOptions { Anonymous = true } });
+
+        Assert.True(access.CanOnTerminal(null, Core.Security.Activities.OrderStart, plant));
+        Assert.True(access.CanOnTerminal(null, Core.Security.Activities.ScrapBook, plant));
+        Assert.False(access.CanOnTerminal(null, Core.Security.Activities.MasterDataEdit, plant));
+        Assert.True(access.CanOnTerminal(werker, Core.Security.Activities.OrderStart, plant));
+        Assert.False(access.CanOnTerminal(werker, Core.Security.Activities.UsersManage, plant));
+    }
+}

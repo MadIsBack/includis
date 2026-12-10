@@ -44,5 +44,12 @@
   "terminal.language": "语言",
   "terminal.cancel": "取消",
   "terminal.since": "自",
-  "terminal.article": "物料"
+  "terminal.article": "物料",
+  "terminal.loginBadge": "工卡",
+  "terminal.loginPassword": "用户名和密码",
+  "terminal.personnelNumber": "工号",
+  "terminal.username": "用户名",
+  "terminal.password": "密码",
+  "terminal.anonymous": "无需登录即可登记",
+  "terminal.unknownUser": "登录失败"
 }

@@ -29,6 +29,22 @@ public sealed record SystemSettings(Guid Id) : IEntity
     public List<string> AlertRecipients { get; init; } = [];
 
     public string DefaultLanguage { get; init; } = "de";
+
+    public TerminalLoginOptions TerminalLogin { get; init; } = new();
+}
+
+/// <summary>Welche Anmeldearten am Werkstatt-Terminal erlaubt sind.</summary>
+public sealed record TerminalLoginOptions
+{
+    public bool Badge { get; init; } = true;
+
+    public bool Password { get; init; } = true;
+
+    /// <summary>Nur Personalnummer, ohne Kennwort.</summary>
+    public bool PersonnelNumber { get; init; } = true;
+
+    /// <summary>Terminal ohne Anmeldung: Buchungen ohne Person, alle Werkstatt-Tätigkeiten erlaubt.</summary>
+    public bool Anonymous { get; init; }
 }
 
 /// <summary>Bündelt alle Speicher einer Installation.</summary>

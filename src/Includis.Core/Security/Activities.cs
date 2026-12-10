@@ -58,6 +58,9 @@ public sealed record User(Guid Id, string Login, string DisplayName) : Domain.IE
     /// <summary>Code, den der RFID-Leser liefert.</summary>
     public string? RfidCode { get; init; }
 
+    /// <summary>Personalnummer; am Terminal kann man sich je nach Einstellung allein damit anmelden.</summary>
+    public string? PersonnelNumber { get; init; }
+
     public string Language { get; init; } = "de";
 
     public bool IsActive { get; init; } = true;

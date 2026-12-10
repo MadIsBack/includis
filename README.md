@@ -28,7 +28,7 @@ dotnet run --project src/Includis.Web
 dotnet run --project src/Includis.EdgeCollector -- --Sink=Backend --Backend:ApiKey=dev-key-bitte-aendern --Simulator:TimeFactor=10
 ```
 
-Im Entwicklungsmodus: Anmeldung `admin` / `admin`, Werkstatt-Terminal mit RFID-Code `0001`.
+Im Entwicklungsmodus: Anmeldung `admin` / `admin`, Werkstatt-Terminal mit RFID-Code `0001` oder Personalnummer `1001`.
 
 ## Stand der Meilensteine M1 und M2
 
@@ -36,7 +36,7 @@ Im Entwicklungsmodus: Anmeldung `admin` / `admin`, Werkstatt-Terminal mit RFID-C
 | --- | --- |
 | Stammdaten: Werke, Maschinen, Werkzeuge, Artikel, Stillstands- und Ausschussgründe | fertig |
 | Kalender mit Schichten, Pausen, Arbeitstagen, Ausnahmen | fertig |
-| Benutzer, Rollen, Tätigkeiten, Werke; Kennwort und RFID | fertig |
+| Benutzer, Rollen, Tätigkeiten, Werke; Terminal-Anmeldung per Ausweis, Kennwort, Personalnummer oder ohne Anmeldung (einstellbar) | fertig |
 | Leitstand mit Live-Status, Schicht-OEE, Taktzeittoleranz, Werkzeugwarnung | fertig |
 | Werkstatt-Terminal: Rüsten, Starten, Unterbrechen, Beenden, Gründe, Ausschuss, Gutmenge, Anfahrteile | fertig |
 | Aufträge: anlegen, CSV-Import aus dem ERP | fertig |

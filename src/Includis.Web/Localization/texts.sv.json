@@ -44,5 +44,12 @@
   "terminal.language": "Språk",
   "terminal.cancel": "Avbryt",
   "terminal.since": "sedan",
-  "terminal.article": "Artikel"
+  "terminal.article": "Artikel",
+  "terminal.loginBadge": "Bricka",
+  "terminal.loginPassword": "Användare och lösenord",
+  "terminal.personnelNumber": "Personalnummer",
+  "terminal.username": "Användarnamn",
+  "terminal.password": "Lösenord",
+  "terminal.anonymous": "Bokning utan inloggning möjlig",
+  "terminal.unknownUser": "Inloggningen misslyckades"
 }

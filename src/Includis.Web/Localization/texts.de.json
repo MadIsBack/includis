@@ -44,5 +44,12 @@
   "terminal.language": "Sprache",
   "terminal.cancel": "Abbrechen",
   "terminal.since": "seit",
-  "terminal.article": "Artikel"
+  "terminal.article": "Artikel",
+  "terminal.loginBadge": "Ausweis",
+  "terminal.loginPassword": "Benutzer und Kennwort",
+  "terminal.personnelNumber": "Personalnummer",
+  "terminal.username": "Benutzername",
+  "terminal.password": "Kennwort",
+  "terminal.anonymous": "Buchen ohne Anmeldung möglich",
+  "terminal.unknownUser": "Anmeldung fehlgeschlagen"
 }

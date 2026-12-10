@@ -44,5 +44,12 @@
   "terminal.language": "Language",
   "terminal.cancel": "Cancel",
   "terminal.since": "since",
-  "terminal.article": "Article"
+  "terminal.article": "Article",
+  "terminal.loginBadge": "Badge",
+  "terminal.loginPassword": "User and password",
+  "terminal.personnelNumber": "Personnel number",
+  "terminal.username": "User name",
+  "terminal.password": "Password",
+  "terminal.anonymous": "Booking without login is possible",
+  "terminal.unknownUser": "Login failed"
 }

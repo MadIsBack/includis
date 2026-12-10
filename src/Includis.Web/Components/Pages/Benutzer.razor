@@ -13,7 +13,7 @@
 }
 
 <table class="table table-sm align-middle">
-    <thead><tr><th>Anmeldename</th><th>Name</th><th>E-Mail</th><th>RFID-Code</th><th>Sprache</th><th>Rollen</th><th>Neues Kennwort</th><th>Aktiv</th><th></th></tr></thead>
+    <thead><tr><th>Anmeldename</th><th>Name</th><th>E-Mail</th><th>Personalnr.</th><th>RFID-Code</th><th>Sprache</th><th>Rollen</th><th>Neues Kennwort</th><th>Aktiv</th><th></th></tr></thead>
     <tbody>
         @foreach (var u in users)
         {
@@ -21,6 +21,7 @@
                 <td><input class="form-control form-control-sm" @bind="u.Login" /></td>
                 <td><input class="form-control form-control-sm" @bind="u.Name" /></td>
                 <td><input class="form-control form-control-sm" @bind="u.Email" /></td>
+                <td><input class="form-control form-control-sm" @bind="u.Personnel" /></td>
                 <td><input class="form-control form-control-sm" @bind="u.Rfid" /></td>
                 <td><select class="form-select form-select-sm" @bind="u.Language">@foreach (var (lang, langName) in Texts.Languages) { <option value="@lang">@langName</option> }</select></td>
                 <td>
@@ -64,6 +65,7 @@
         public string Name { get; set; } = string.Empty;
         public string? Email { get; set; }
         public string? Rfid { get; set; }
+        public string? Personnel { get; set; }
         public string Language { get; set; } = "de";
         public bool Active { get; set; } = true;
         public string? NewPassword { get; set; }
@@ -79,7 +81,7 @@
         var assignments = Data.RoleAssignments.All();
         users = [.. Data.Users.All().OrderBy(u => u.Login).Select(u => new UserRow
         {
-            Id = u.Id, Login = u.Login, Name = u.DisplayName, Email = u.Email, Rfid = u.RfidCode, Language = u.Language, Active = u.IsActive,
+            Id = u.Id, Login = u.Login, Name = u.DisplayName, Email = u.Email, Rfid = u.RfidCode, Personnel = u.PersonnelNumber, Language = u.Language, Active = u.IsActive,
             Roles = [.. assignments.Where(a => a.UserId == u.Id).Select(a => a.RoleId)],
         })];
     }
@@ -125,6 +127,12 @@
             return;
         }
 
+        if (!string.IsNullOrWhiteSpace(u.Personnel) && Data.Users.All().Any(x => x.Id != u.Id && x.PersonnelNumber == u.Personnel.Trim()))
+        {
+            Show("Die Personalnummer ist schon einem anderen Benutzer zugeordnet.", true);
+            return;
+        }
+
         if (!string.IsNullOrEmpty(u.NewPassword) && u.NewPassword.Length < 8)
         {
             Show("Das Kennwort muss mindestens 8 Zeichen haben.", true);
@@ -136,6 +144,7 @@
         {
             Email = u.Email,
             RfidCode = string.IsNullOrWhiteSpace(u.Rfid) ? null : u.Rfid.Trim(),
+            PersonnelNumber = string.IsNullOrWhiteSpace(u.Personnel) ? null : u.Personnel.Trim(),
             Language = u.Language,
             IsActive = u.Active,
             PasswordHash = string.IsNullOrEmpty(u.NewPassword) ? existing?.PasswordHash : PasswordHasher.Hash(u.NewPassword),

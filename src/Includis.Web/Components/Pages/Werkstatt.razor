@@ -38,18 +38,52 @@
             </select>
 
             <hr />
-            @if (user is null)
-            {
-                <label class="form-label">@T("terminal.badge")</label>
-                <input class="form-control form-control-lg" type="password" @bind="badge" @bind:event="oninput" @onkeydown="BadgeKey" autocomplete="off" />
-                <button class="btn btn-primary btn-lg mt-2 w-100" @onclick="LoginBadge">@T("terminal.login")</button>
-            }
-            else
+            @if (user is not null)
             {
                 <div class="d-flex justify-content-between align-items-center">
                     <strong>@user.DisplayName</strong>
                     <button class="btn btn-outline-secondary" @onclick="Logout">@T("terminal.logout")</button>
                 </div>
+            }
+            else
+            {
+                @if (LoginOptions.Anonymous)
+                {
+                    <div class="alert alert-secondary py-2 mb-2">@T("terminal.anonymous")</div>
+                }
+
+                @if (Methods.Count > 1)
+                {
+                    <div class="btn-group w-100 mb-2" role="group">
+                        @foreach (var m in Methods)
+                        {
+                            <button class="btn btn-@(method == m ? "primary" : "outline-primary")" @onclick="() => { method = m; loginText = string.Empty; password = string.Empty; }">@MethodName(m)</button>
+                        }
+                    </div>
+                }
+
+                @if (Methods.Count > 0)
+                {
+                    @switch (method)
+                    {
+                        case TerminalLoginMethod.Badge:
+                            <label class="form-label">@T("terminal.badge")</label>
+                            <input class="form-control form-control-lg" type="password" @bind="loginText" @bind:event="oninput" @onkeydown="LoginKey" autocomplete="off" />
+                            break;
+                        case TerminalLoginMethod.PersonnelNumber:
+                            <label class="form-label">@T("terminal.personnelNumber")</label>
+                            <input class="form-control form-control-lg" inputmode="numeric" @bind="loginText" @bind:event="oninput" @onkeydown="LoginKey" autocomplete="off" />
+                            break;
+                        case TerminalLoginMethod.Password:
+                            <label class="form-label">@T("terminal.username")</label>
+                            <input class="form-control form-control-lg mb-2" @bind="loginText" @bind:event="oninput" autocomplete="username" />
+                            <label class="form-label">@T("terminal.password")</label>
+                            <input class="form-control form-control-lg" type="password" @bind="password" @bind:event="oninput" @onkeydown="LoginKey" autocomplete="current-password" />
+                            break;
+                    }
+
+                    <button class="btn btn-primary btn-lg mt-2 w-100" @onclick="DoLogin">@T("terminal.login")</button>
+                }
             }
         </div>
 
@@ -174,7 +208,7 @@
                             <div class="d-flex flex-wrap gap-2">
                                 @foreach (var r in SelectableReasons)
                                 {
-                                    <button class="btn btn-sm btn-outline-dark" disabled="@(user is null)" @onclick="() => AssignStop(stop, r.Id)">@r.Name</button>
+                                    <button class="btn btn-sm btn-outline-dark" disabled="@(!CanActivity(Activities.DowntimeBook))" @onclick="() => AssignStop(stop, r.Id)">@r.Name</button>
                                 }
                             </div>
                         </div>
@@ -188,7 +222,9 @@
 @code {
     private string language = "de";
     private Guid MachineId { get; set; }
-    private string badge = string.Empty;
+    private string loginText = string.Empty;
+    private string password = string.Empty;
+    private TerminalLoginMethod method = TerminalLoginMethod.Badge;
     private User? user;
     private MachineStatus? status;
     private ProductionOrder? active;
@@ -253,24 +289,44 @@
         }
     }
 
-    private void BadgeKey(KeyboardEventArgs e)
+    private TerminalLoginOptions LoginOptions => Data.Settings.TerminalLogin;
+
+    private List<TerminalLoginMethod> Methods =>
+    [
+        .. LoginOptions.Badge ? [TerminalLoginMethod.Badge] : Array.Empty<TerminalLoginMethod>(),
+        .. LoginOptions.PersonnelNumber ? [TerminalLoginMethod.PersonnelNumber] : Array.Empty<TerminalLoginMethod>(),
+        .. LoginOptions.Password ? [TerminalLoginMethod.Password] : Array.Empty<TerminalLoginMethod>(),
+    ];
+
+    private string MethodName(TerminalLoginMethod m) => m switch
+    {
+        TerminalLoginMethod.Badge => T("terminal.loginBadge"),
+        TerminalLoginMethod.PersonnelNumber => T("terminal.personnelNumber"),
+        _ => T("terminal.loginPassword"),
+    };
+
+    private void LoginKey(KeyboardEventArgs e)
     {
         if (e.Key == "Enter")
         {
-            LoginBadge();
+            DoLogin();
         }
     }
 
-    private void LoginBadge()
+    private void DoLogin()
     {
-        user = Access.ByRfid(badge);
-        badge = string.Empty;
-        Show(user is null ? T("terminal.unknownBadge") : null, user is null);
+        user = Access.TerminalLogin(method, loginText, password);
+        loginText = string.Empty;
+        password = string.Empty;
+        Show(user is null ? T("terminal.unknownUser") : null, user is null);
         if (user is not null)
         {
             language = user.Language;
         }
     }
+
+    private bool CanActivity(string activity) =>
+        MachineId != Guid.Empty && Data.Machines.Get(MachineId) is { } m && Access.CanOnTerminal(user, activity, m.PlantId);
 
     private void Logout()
     {
@@ -287,7 +343,7 @@
     };
 
     private bool Can(ProductionOrder order, OrderStatus target) =>
-        user is not null && OrderTransitions.IsAllowed(order.Status, target) && Access.Can(user.Id, ActivityFor(target), order.PlantId);
+        OrderTransitions.IsAllowed(order.Status, target) && Access.CanOnTerminal(user, ActivityFor(target), order.PlantId);
 
     private void Go(ProductionOrder order, OrderStatus target, Guid? reasonId) => Do(() =>
     {
@@ -296,13 +352,13 @@
             throw new IncludisException(T("terminal.noRight"));
         }
 
-        Orders.Transition(order.Id, target, user!.Id, reasonId);
+        Orders.Transition(order.Id, target, user?.Id, reasonId);
     });
 
     private void BookScrap(ProductionOrder order) => Do(() =>
     {
         RequireActivity(Activities.ScrapBook, order.PlantId);
-        Orders.BookScrap(order.Id, scrapQuantity, scrapReasonId == Guid.Empty ? null : scrapReasonId, user!.Id);
+        Orders.BookScrap(order.Id, scrapQuantity, scrapReasonId == Guid.Empty ? null : scrapReasonId, user?.Id);
         scrapQuantity = 0;
     });
 
@@ -322,12 +378,12 @@
     {
         var plantId = Data.Machines.Get(MachineId)!.PlantId;
         RequireActivity(Activities.DowntimeBook, plantId);
-        Downtimes.Assign(MachineId, stop.Interval, reasonId, user!.Id);
+        Downtimes.Assign(MachineId, stop.Interval, reasonId, user?.Id);
     });
 
     private void RequireActivity(string activity, Guid plantId)
     {
-        if (user is null || !Access.Can(user.Id, activity, plantId))
+        if (!Access.CanOnTerminal(user, activity, plantId))
         {
             throw new IncludisException(T("terminal.noRight"));
         }
