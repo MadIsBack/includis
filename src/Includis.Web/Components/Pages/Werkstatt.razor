@@ -7,6 +7,10 @@
 @inject AccessService Access
 @inject KpiService Kpis
 @inject Texts Texts
+@inject TaskService Tasks
+@inject LabelService Labels
+@inject DocumentService Documents
+@inject DocumentLinks Links
 
 <PageTitle>@T("terminal.title") – INCLUDIS 10.1</PageTitle>
 
@@ -177,6 +181,33 @@
                             </div>
                         </div>
                     </div>
+
+                    @if (Documents.ForArticle(o.ArticleId) is { Count: > 0 } docs)
+                    {
+                        <div class="mt-3">
+                            <div class="mb-1">@T("terminal.documents")</div>
+                            <div class="d-flex flex-wrap gap-2">
+                                @foreach (var d in docs)
+                                {
+                                    <a class="btn btn-outline-dark" href="@Links.Create(d.Id)" target="_blank">@d.Name</a>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    @if (labelTemplates.Count > 0 && labelPrinters.Count > 0)
+                    {
+                        <div class="mt-3">
+                            <div class="mb-1">@T("terminal.printLabel")</div>
+                            <div class="input-group">
+                                <select class="form-select" @bind="labelTemplateId">@foreach (var l in labelTemplates) { <option value="@l.Id">@l.Name</option> }</select>
+                                <select class="form-select" @bind="labelPrinterId">@foreach (var p in labelPrinters) { <option value="@p.Id">@p.Name</option> }</select>
+                                <input class="form-control" type="number" min="1" @bind="labelQuantity" placeholder="@T("terminal.quantity")" title="@T("terminal.quantityPerContainer")" />
+                                <input class="form-control" type="number" min="1" max="100" @bind="labelCopies" title="@T("terminal.copies")" />
+                                <button class="btn btn-outline-primary" disabled="@printing" @onclick="() => Print(o)">@T("terminal.print")</button>
+                            </div>
+                        </div>
+                    }
                 }
                 else
                 {
@@ -196,6 +227,20 @@
                     </div>
                 }
             </div>
+
+            @if (openTasks.Count > 0)
+            {
+                <div class="card p-3 mt-3 border-info">
+                    <h2 class="h5">@T("terminal.tasks")</h2>
+                    @foreach (var task in openTasks)
+                    {
+                        <div class="border-top py-2 d-flex justify-content-between align-items-center gap-2">
+                            <span><strong>@task.Title</strong><br /><span class="small text-muted">@Fmt.Local(task.CreatedAt) · @task.Details</span></span>
+                            <button class="btn btn-outline-success" disabled="@(user is null && !LoginOptions.Anonymous)" @onclick="() => CompleteTask(task)">@T("terminal.taskDone")</button>
+                        </div>
+                    }
+                </div>
+            }
 
             @if (openStops.Count > 0)
             {
@@ -231,6 +276,14 @@
     private OrderKpi? orderKpi;
     private IReadOnlyList<ProductionOrder> openOrders = [];
     private IReadOnlyList<StopInfo> openStops = [];
+    private IReadOnlyList<ShopfloorTask> openTasks = [];
+    private List<LabelTemplate> labelTemplates = [];
+    private List<LabelPrinter> labelPrinters = [];
+    private Guid labelTemplateId;
+    private Guid labelPrinterId;
+    private long labelQuantity;
+    private int labelCopies = 1;
+    private bool printing;
     private bool choosingInterrupt;
     private long scrapQuantity;
     private Guid scrapReasonId;
@@ -273,6 +326,18 @@
         orderKpi = active is null ? null : SafeOrderKpi(active.Id);
         openOrders = Orders.OpenOrders(MachineId);
         openStops = Downtimes.OpenStops(MachineId, TimeSpan.FromHours(12));
+        openTasks = [.. Tasks.Open().Where(t => t.MachineId == MachineId)];
+        labelTemplates = [.. Data.LabelTemplates.All().OrderBy(l => l.Name)];
+        labelPrinters = [.. Data.LabelPrinters.All().OrderBy(p => p.Name)];
+        if (labelTemplates.All(l => l.Id != labelTemplateId))
+        {
+            labelTemplateId = labelTemplates.Select(l => l.Id).FirstOrDefault();
+        }
+
+        if (labelPrinters.All(p => p.Id != labelPrinterId))
+        {
+            labelPrinterId = labelPrinters.Select(p => p.Id).FirstOrDefault();
+        }
         goodQuantity = active?.ReportedGood ?? 0;
         setupParts = active?.TransferredSetupParts ?? 0;
     }
@@ -380,6 +445,40 @@
         RequireActivity(Activities.DowntimeBook, plantId);
         Downtimes.Assign(MachineId, stop.Interval, reasonId, user?.Id);
     });
+
+    private void CompleteTask(ShopfloorTask task) => Do(() =>
+    {
+        if (user is null && !LoginOptions.Anonymous)
+        {
+            throw new IncludisException(T("terminal.noRight"));
+        }
+
+        Tasks.Complete(task.Id, user?.Id, null);
+    });
+
+    private async Task Print(ProductionOrder order)
+    {
+        if (user is null && !LoginOptions.Anonymous)
+        {
+            Show(T("terminal.noRight"), true);
+            return;
+        }
+
+        printing = true;
+        try
+        {
+            await Labels.PrintAsync(labelTemplateId, labelPrinterId, order.Id, labelQuantity, labelCopies, user, CancellationToken.None);
+            Show(T("terminal.printed"), false);
+        }
+        catch (IncludisException ex)
+        {
+            Show(ex.Message, true);
+        }
+        finally
+        {
+            printing = false;
+        }
+    }
 
     private void RequireActivity(string activity, Guid plantId)
     {

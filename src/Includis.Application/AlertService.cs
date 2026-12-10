@@ -55,6 +55,9 @@ public sealed class AlertService(IncludisData data, INotificationSender sender, 
         }
     }
 
+    /// <summary>Meldet eine neue Aufgabe (Prozessgrenze, Taktzeit, Wartung) per E-Mail.</summary>
+    public void NotifyTask(ShopfloorTask task) => Notify($"task-{task.Id}", task.Title, task.Details ?? task.Title);
+
     private void Notify(string key, string subject, string body)
     {
         var recipients = data.Settings.AlertRecipients;

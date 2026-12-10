@@ -135,6 +135,16 @@ public static class Seed
             data.Orders.Save(new ProductionOrder(Guid.NewGuid(), plant.Id, "FA-1001", article.Id, m1.Id, 5000, TimeSpan.FromSeconds(12), 2) { ToolId = tool.Id, Operation = "10" });
             data.Orders.Save(new ProductionOrder(Guid.NewGuid(), plant.Id, "FA-1002", article.Id, m2.Id, 3000, TimeSpan.FromSeconds(12), 2) { Operation = "10" });
 
+            foreach (var m in new[] { m1, m2 })
+            {
+                data.Channels.Save(new ProcessChannel(Guid.NewGuid(), m.Id, "Temperatur", "°C", ChannelKind.Process) { Min = 180, Max = 225 });
+                data.Channels.Save(new ProcessChannel(Guid.NewGuid(), m.Id, "Energie", "kWh", ChannelKind.EnergyCounter));
+                data.MaintenancePlans.Save(new MaintenancePlan(Guid.NewGuid(), m.Id, "Schmierung", MaintenanceBasis.RunHours, 40) { LastDoneAt = DateTimeOffset.UtcNow });
+            }
+
+            data.LabelTemplates.Save(new LabelTemplate(Guid.NewGuid(), "Behälteretikett", LabelService.ExampleZpl));
+            data.LabelPrinters.Save(new LabelPrinter(Guid.NewGuid(), "Drucker Halle 1", "192.168.0.50", 9100));
+
             var werker = new User(Guid.NewGuid(), "werker", "Max Werker") { RfidCode = "0001", PersonnelNumber = "1001", PasswordHash = PasswordHasher.Hash("werker") };
             data.Users.Save(werker);
             data.RoleAssignments.Save(new RoleAssignment(Guid.NewGuid(), werker.Id, data.Roles.All().First(r => r.Name == "Werker").Id, []));

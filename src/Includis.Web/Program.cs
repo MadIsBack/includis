@@ -43,6 +43,7 @@ app.MapStaticAssets();
 app.MapAccountEndpoints();
 app.MapIncludisApi();
 app.MapMcp();
+DocumentLinks.Map(app);
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

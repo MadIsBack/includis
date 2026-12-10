@@ -44,6 +44,12 @@ public sealed record ProductionOrder(
 
     /// <summary>In die Produktion übernommene Anfahrteile.</summary>
     public long TransferredSetupParts { get; init; }
+
+    /// <summary>Position in der Reihenfolge der Maschine (Plantafel); kleiner = früher.</summary>
+    public int? Sequence { get; init; }
+
+    /// <summary>Geplante Rüstzeit in Minuten für die Plantafel.</summary>
+    public int PlannedSetupMinutes { get; init; }
 }
 
 /// <summary>Statuswechsel eines Auftrags am Terminal (Rüsten, Starten, Unterbrechen, Beenden).</summary>

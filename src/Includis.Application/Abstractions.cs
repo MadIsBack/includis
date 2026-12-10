@@ -30,10 +30,17 @@ public enum SignalKind
 
     /// <summary>„Stückzahl“: Anzahl Hübe (meist 1 je Impuls).</summary>
     Stroke,
+
+    /// <summary>Messwert eines Kanals (Prozesswert oder Zählerstand); Kanalname in <see cref="SignalRecord.Channel"/>.</summary>
+    Process,
 }
 
 /// <summary>Gespeichertes Maschinensignal (Rohdaten, unveränderlich).</summary>
-public sealed record SignalRecord(Guid MachineId, DateTimeOffset Timestamp, SignalKind Kind, double Value);
+public sealed record SignalRecord(Guid MachineId, DateTimeOffset Timestamp, SignalKind Kind, double Value)
+{
+    /// <summary>Kanalname bei Prozess- und Energiewerten.</summary>
+    public string? Channel { get; init; }
+}
 
 /// <summary>Ablage der Rohsignale je Maschine.</summary>
 public interface ISignalStore

@@ -64,6 +64,7 @@ Die API nimmt bei Terminal-Buchungen `rfid` oder `personnelNumber` an.
 | `Backend:Url`, `Backend:ApiKey` | Server-Adresse und API-Schlüssel. |
 | `Backend:BufferDirectory` | Puffer bei Netzausfall; wird beim nächsten Kontakt in Reihenfolge nachgeliefert. |
 | `Modbus:Machines` | Je Maschine: `Number` (wie im Server), `Host`, `Port`, `UnitId`, `RunningInput`, `StrokeInput`, optional `CycleTimeRegister` (Zehntelsekunden). |
+| `Modbus:Machines[].Channels` | Prozesswerte und Energiezähler aus Eingangsregistern: `Name` (wie der Messkanal im Server), `Register`, `ThirtyTwoBit`, `Scale`, `Offset`, `IntervalSeconds`. |
 
 Den Zustand „Maschine läuft“ entscheidet die Datenerfassung aus dem Eingang (1/0). Ohne Taktzeit-Register misst der Collector die Taktzeit als Abstand zwischen zwei Hüben.
 
@@ -85,11 +86,54 @@ Alle Aufrufe mit Header `X-Api-Key: <Schlüssel>` oder angemeldetem Benutzer.
 | POST | `/api/orders/{id}/scrap` | Ausschuss buchen |
 | POST | `/api/orders/import` | CSV-Import aus dem ERP (Body: CSV-Text) |
 | GET | `/api/export/kpi.csv` | Kennzahlen als CSV für Excel |
+| GET | `/api/machines/{nr}/process?channel&from&to` | Prozesswerte |
+| GET | `/api/energy?machines|group&granularity&from&to` | Energieverbrauch |
+| GET | `/api/machines/{nr}/schedule` | Plantafel einer Maschine |
+| POST | `/api/orders/{id}/move` | Auftrag umplanen (`machine`, `position`) |
+| GET/POST | `/api/tasks`, `/api/tasks/{id}/complete` | Aufgaben lesen, anlegen, erledigen |
+| GET | `/api/maintenance` | Wartungsstand |
+| GET | `/api/insights?machines|group&from&to` | Ursachenhinweise |
 
 ## KI-Assistenten (MCP)
 
-Der Server stellt unter `/mcp` einen MCP-Server bereit (Transport „Streamable HTTP“), nur lesend. Werkzeuge: `list_machines`, `machine_status`, `kpi`, `kpi_by_shift`, `downtimes`, `orders`, `order_kpi`, `tool_life`.
+Der Server stellt unter `/mcp` einen MCP-Server bereit (Transport „Streamable HTTP“).
+
+Lesende Werkzeuge: `list_machines`, `machine_status`, `kpi`, `kpi_by_shift`, `downtimes`, `orders`, `order_kpi`, `tool_life`, `insights`, `process_data`, `energy`, `schedule`, `tasks`, `maintenance`.
+
+Schreibende Werkzeuge: `assign_downtime_reason`, `book_scrap`, `create_task`, `complete_task`. Sie erscheinen nur, wenn beides gilt:
+
+1. Der Schlüssel steht in `Includis:WriteApiKeys` (nicht in `ApiKeys`).
+2. In den Einstellungen ist „KI-Agenten dürfen buchen“ eingeschaltet.
+
+Jeder schreibende Aufruf braucht zusätzlich `confirm: true`; ohne das antwortet der Server mit der Bitte, die Änderung dem Menschen vorzulegen.
 
 Einrichtung in Claude, ChatGPT, Copilot oder ähnlichen Assistenten: als benutzerdefinierten Konnektor die Adresse `https://<server>/mcp` eintragen und den API-Schlüssel als Header `Authorization: Bearer <Schlüssel>` hinterlegen. Der Server muss dafür vom Assistenten aus erreichbar sein.
 
 Beispielfragen: „Warum war die OEE an M01 gestern niedrig?“, „Welche Stillstandsgründe kosten diese Woche am meisten Zeit?“, „Welche Werkzeuge erreichen bald ihre Standmenge?“
+
+## KI-Chat in der Oberfläche
+
+Seite „KI-Assistent“. Einrichtung in `appsettings.json`:
+
+```json
+"Includis": {
+  "Ai": { "ApiKey": "<Schlüssel der Claude-API>", "Model": "claude-sonnet-5-5", "MaxTokens": 2000 }
+}
+```
+
+Der Server braucht Zugang zu `api.anthropic.com`. Der Chat nutzt nur die lesenden Werkzeuge; Daten verlassen das Werk nur als Antworten auf die gestellten Fragen.
+
+## Rückmeldung an das ERP
+
+Einstellungen → „Rückmeldung an das ERP“. Bei Auftragsende entsteht eine JSON-Meldung mit Auftrag, Arbeitsgang, Artikel, Maschine, Mengen (gut, Ausschuss, produziert), Beginn, Ende, Lauf-, Rüst- und Unterbrechungsstunden.
+
+- **Datei**: `rueckmeldung_<Auftrag>_<Zeit>.json` im angegebenen Verzeichnis, zum Abholen durch Infor, SAP, proALPHA oder eine Middleware.
+- **HTTP**: POST an die angegebene URL.
+
+Fehlgeschlagene Meldungen werden jede Minute erneut versucht.
+
+## Etiketten und Zeichnungen
+
+Weitere Stammdaten → Etiketten: Vorlagen in ZPL mit Platzhaltern (`{Auftrag}`, `{Artikel}`, `{Menge}`, `{Behaelter}` …), Drucker mit Adresse und Port (meist 9100). Am Terminal wählt der Werker Vorlage, Drucker, Menge je Behälter und Anzahl.
+
+Weitere Stammdaten → Zeichnungen: PDF und Bilder je Artikel. Sie liegen unter `<DataDirectory>/documents` und erscheinen am Terminal beim laufenden Auftrag. Links für das Terminal gelten 8 Stunden.

@@ -51,5 +51,13 @@
   "terminal.username": "用户名",
   "terminal.password": "密码",
   "terminal.anonymous": "无需登录即可登记",
-  "terminal.unknownUser": "登录失败"
+  "terminal.unknownUser": "登录失败",
+  "terminal.documents": "图纸和作业指导",
+  "terminal.printLabel": "打印标签",
+  "terminal.quantityPerContainer": "每箱数量",
+  "terminal.copies": "标签数量",
+  "terminal.print": "打印",
+  "terminal.printed": "标签已发送",
+  "terminal.tasks": "待办任务",
+  "terminal.taskDone": "完成"
 }

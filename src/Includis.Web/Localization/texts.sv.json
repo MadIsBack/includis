@@ -51,5 +51,13 @@
   "terminal.username": "Användarnamn",
   "terminal.password": "Lösenord",
   "terminal.anonymous": "Bokning utan inloggning möjlig",
-  "terminal.unknownUser": "Inloggningen misslyckades"
+  "terminal.unknownUser": "Inloggningen misslyckades",
+  "terminal.documents": "Ritningar och instruktioner",
+  "terminal.printLabel": "Skriv ut etikett",
+  "terminal.quantityPerContainer": "Antal per behållare",
+  "terminal.copies": "Antal etiketter",
+  "terminal.print": "Skriv ut",
+  "terminal.printed": "Etiketter skickade",
+  "terminal.tasks": "Öppna uppgifter",
+  "terminal.taskDone": "Klar"
 }

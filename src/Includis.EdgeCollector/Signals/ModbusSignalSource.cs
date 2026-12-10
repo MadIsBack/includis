@@ -29,6 +29,25 @@ public sealed class ModbusMachine
 
     /// <summary>Faktor für das Taktzeit-Register (Standard: 0,1 s je Einheit).</summary>
     public double CycleTimeScale { get; set; } = 0.1;
+
+    /// <summary>Prozesswerte und Zählerstände aus Eingangsregistern.</summary>
+    public List<ModbusChannel> Channels { get; set; } = [];
+}
+
+/// <summary>Messkanal aus einem Eingangsregister (16 Bit, optional 32 Bit über zwei Register).</summary>
+public sealed class ModbusChannel
+{
+    public string Name { get; set; } = string.Empty;
+
+    public ushort Register { get; set; }
+
+    public bool ThirtyTwoBit { get; set; }
+
+    public double Scale { get; set; } = 1;
+
+    public double Offset { get; set; }
+
+    public int IntervalSeconds { get; set; } = 10;
 }
 
 public sealed class ModbusOptions
@@ -65,6 +84,7 @@ public sealed class ModbusSignalSource(IOptions<ModbusOptions> options, TimeProv
         bool? running = null;
         var strokeHigh = false;
         DateTimeOffset? lastStroke = null;
+        var lastChannelRead = new Dictionary<string, DateTimeOffset>();
         var first = Math.Min(m.RunningInput, m.StrokeInput);
         var count = (ushort)(Math.Max(m.RunningInput, m.StrokeInput) - first + 1);
 
@@ -110,6 +130,19 @@ public sealed class ModbusSignalSource(IOptions<ModbusOptions> options, TimeProv
                     }
 
                     strokeHigh = stroke;
+
+                    foreach (var channel in m.Channels)
+                    {
+                        if (lastChannelRead.TryGetValue(channel.Name, out var last) && (now - last).TotalSeconds < channel.IntervalSeconds)
+                        {
+                            continue;
+                        }
+
+                        lastChannelRead[channel.Name] = now;
+                        var regs = await client.ReadInputRegistersAsync(channel.Register, (ushort)(channel.ThirtyTwoBit ? 2 : 1), ct);
+                        var raw = channel.ThirtyTwoBit ? ((uint)regs[0] << 16) | regs[1] : regs[0];
+                        await writer.WriteAsync(new MachineSignal(m.Number, now, SignalKind.Process, Math.Round(raw * channel.Scale + channel.Offset, 4), channel.Name), ct);
+                    }
                     await Task.Delay(interval, time, ct);
                 }
             }

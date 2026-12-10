@@ -11,10 +11,13 @@ public enum SignalKind
 
     /// <summary>„Stückzahl“: ein Impuls je Hub; Teile = Hübe × Multiplikator des Werkzeugs.</summary>
     Stroke,
+
+    /// <summary>Messwert eines Kanals: Prozesswert (z. B. Temperatur) oder Zählerstand (kWh).</summary>
+    Process,
 }
 
 /// <summary>Ein erfasstes Signal einer Maschine.</summary>
-public sealed record MachineSignal(string MachineNumber, DateTimeOffset Timestamp, SignalKind Kind, double Value);
+public sealed record MachineSignal(string MachineNumber, DateTimeOffset Timestamp, SignalKind Kind, double Value, string? Channel = null);
 
 /// <summary>Quelle für Maschinensignale (OPC UA, Siemens S7, digitale E/A oder Simulator).</summary>
 public interface ISignalSource

@@ -115,17 +115,14 @@ public sealed class ToolLifeService(IncludisData data)
 }
 
 /// <summary>Nimmt Maschinensignale an, speichert sie und zählt Werkzeughübe.</summary>
-public sealed class SignalIngestService(IncludisData data, OrderService orders, AlertService alerts)
+public sealed class SignalIngestService(IncludisData data, OrderService orders, AlertService alerts, MonitoringService monitoring)
 {
     public int Ingest(Guid machineId, IReadOnlyCollection<SignalRecord> signals)
     {
-        if (data.Machines.Get(machineId) is null)
-        {
-            throw new IncludisException("Die Maschine gibt es nicht.");
-        }
-
+        var machine = data.Machines.Get(machineId) ?? throw new IncludisException("Die Maschine gibt es nicht.");
         var valid = signals.Where(s => s.MachineId == machineId).ToList();
         data.Signals.Append(valid);
+        monitoring.OnSignals(machine, valid);
 
         var strokes = (long)valid.Where(s => s.Kind == SignalKind.Stroke).Sum(s => s.Value);
         if (strokes > 0 && orders.ActiveOrder(machineId) is { ToolId: { } toolId } && data.Tools.Get(toolId) is { } tool)

@@ -1,0 +1,120 @@
+@page "/plantafel"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IncludisData Data
+@inject ScheduleService Schedule
+@inject TimeProvider Time
+
+<PageTitle>Plantafel – INCLUDIS 10.1</PageTitle>
+
+<h1>Plantafel</h1>
+<p class="text-muted">Termine aus Werkskalender und Solllaufzeit (Restmenge × Soll-Takt / Multiplikator / erwartete Leistung @Fmt.Percent(Data.Settings.PlanningPerformance), plus Rüstzeit). Rot: Ende nach Termin.</p>
+
+@if (message is not null)
+{
+    <div class="alert alert-@(isError ? "danger" : "success") py-2">@message</div>
+}
+
+@{
+    var now = Time.GetUtcNow();
+    var horizon = now.AddDays(days);
+    double X(DateTimeOffset t) => Math.Clamp((t - now).TotalHours / (horizon - now).TotalHours, 0, 1) * 100;
+}
+
+<div class="d-flex gap-2 align-items-center mb-2">
+    <label class="form-label mb-0">Sichtbereich</label>
+    <select class="form-select w-auto" @bind="days"><option value="1">1 Tag</option><option value="3">3 Tage</option><option value="7">7 Tage</option><option value="14">14 Tage</option></select>
+</div>
+
+@foreach (var m in Data.Machines.All().OrderBy(m => m.Number))
+{
+    var plan = Schedule.Plan(m.Id);
+    <div class="card mb-3">
+        <div class="card-header d-flex justify-content-between">
+            <strong>@m.Number · @m.Name</strong>
+            <span class="small text-muted">@plan.Count Aufträge, frei ab @Fmt.Local(plan.Count > 0 ? plan[^1].End : now)</span>
+        </div>
+        <div class="card-body">
+            <div class="position-relative mb-3 bg-light rounded" style="height: 28px">
+                @foreach (var p in plan.Where(p => p.Start < horizon))
+                {
+                    <div class="position-absolute top-0 h-100 rounded border border-white small text-white text-truncate px-1 bg-@(p.Late ? "danger" : p.Order.Status == OrderStatus.Created ? "primary" : "success")"
+                         style="left: @X(p.Start).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)%; width: @Math.Max(0.5, X(p.End) - X(p.Start)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)%"
+                         title="@p.Order.Number: @Fmt.Local(p.Start) – @Fmt.Local(p.End)">@p.Order.Number</div>
+                }
+            </div>
+            <table class="table table-sm align-middle mb-0">
+                <thead><tr><th>#</th><th>Auftrag</th><th>Status</th><th class="text-end">Rest</th><th>Beginn</th><th>Ende</th><th>Termin</th><th></th></tr></thead>
+                <tbody>
+                    @for (var i = 0; i < plan.Count; i++)
+                    {
+                        var p = plan[i];
+                        var index = i;
+                        <tr class="@(p.Late ? "table-danger" : string.Empty)">
+                            <td>@(i + 1)</td>
+                            <td>@p.Order.Number @(p.Order.Operation is { } op ? $"/ {op}" : string.Empty)</td>
+                            <td>@Fmt.Status(p.Order.Status)</td>
+                            <td class="text-end">@Fmt.Number(p.RemainingQuantity)</td>
+                            <td>@Fmt.Local(p.Start)</td>
+                            <td>@Fmt.Local(p.End)</td>
+                            <td>@(p.Order.DueDate is { } d ? Fmt.Local(d) : "–")</td>
+                            <td class="text-end text-nowrap">
+                                @if (p.Order.Status == OrderStatus.Created && canEdit)
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary" title="früher" @onclick="() => Move(p.Order, m.Id, index - 1)">▲</button>
+                                    <button class="btn btn-sm btn-outline-secondary" title="später" @onclick="() => Move(p.Order, m.Id, index + 1)">▼</button>
+                                    <select class="form-select form-select-sm d-inline-block w-auto" @onchange="e => MoveTo(p.Order, e.Value?.ToString())">
+                                        <option value="">Maschine …</option>
+                                        @foreach (var other in Data.Machines.All().Where(o => o.Id != m.Id).OrderBy(o => o.Number))
+                                        {
+                                            <option value="@other.Id">→ @other.Number</option>
+                                        }
+                                    </select>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private int days = 3;
+    private bool canEdit;
+    private string? message;
+    private bool isError;
+
+    protected override async Task OnInitializedAsync() =>
+        canEdit = (await AuthState).User.HasClaim(ClaimNames.Activity, Activities.OrderEdit);
+
+    private void Move(ProductionOrder order, Guid machineId, int position)
+    {
+        try
+        {
+            // Begonnene Aufträge stehen vorn und bleiben dort; die Position zählt unter den noch nicht begonnenen.
+            var started = Schedule.Queue(machineId).Count(o => o.Status != OrderStatus.Created);
+            Schedule.Move(order.Id, machineId, Math.Max(0, position - started));
+            message = null;
+        }
+        catch (IncludisException ex)
+        {
+            message = ex.Message;
+            isError = true;
+        }
+    }
+
+    private void MoveTo(ProductionOrder order, string? machineId)
+    {
+        if (Guid.TryParse(machineId, out var id))
+        {
+            Move(order, id, int.MaxValue);
+            message = $"Auftrag {order.Number} verschoben.";
+            isError = false;
+        }
+    }
+}

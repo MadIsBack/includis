@@ -31,6 +31,27 @@ public sealed record SystemSettings(Guid Id) : IEntity
     public string DefaultLanguage { get; init; } = "de";
 
     public TerminalLoginOptions TerminalLogin { get; init; } = new();
+
+    /// <summary>Erwartete Leistung für die Plantafel (0,85 = 85 % des Soll-Takts).</summary>
+    public double PlanningPerformance { get; init; } = 0.85;
+
+    /// <summary>Nach so vielen Takten außerhalb der Toleranz in Folge entsteht eine Aufgabe; 0 = aus.</summary>
+    public int CycleToleranceTaskCount { get; init; } = 5;
+
+    public ErpFeedbackMode ErpFeedbackMode { get; init; } = ErpFeedbackMode.Off;
+
+    /// <summary>Ordner (Modus Datei) oder Adresse (Modus Webhook) für ERP-Rückmeldungen.</summary>
+    public string? ErpFeedbackTarget { get; init; }
+
+    /// <summary>KI-Assistenten dürfen über MCP schreiben (nur mit Schreib-Schlüssel und Bestätigung).</summary>
+    public bool AiWriteEnabled { get; init; }
+}
+
+public enum ErpFeedbackMode
+{
+    Off,
+    File,
+    Webhook,
 }
 
 /// <summary>Welche Anmeldearten am Werkstatt-Terminal erlaubt sind.</summary>
@@ -47,52 +68,59 @@ public sealed record TerminalLoginOptions
     public bool Anonymous { get; init; }
 }
 
-/// <summary>Bündelt alle Speicher einer Installation.</summary>
-public sealed class IncludisData(
-    IRepository<Plant> plants,
-    IRepository<Machine> machines,
-    IRepository<Tool> tools,
-    IRepository<Article> articles,
-    IRepository<DowntimeReason> downtimeReasons,
-    IRepository<ScrapReason> scrapReasons,
-    IRepository<CalendarDefinition> calendars,
-    IRepository<ProductionOrder> orders,
-    IRepository<OrderEvent> orderEvents,
-    IRepository<ScrapBooking> scrapBookings,
-    IRepository<DowntimeAssignment> downtimeAssignments,
-    IRepository<User> users,
-    IRepository<Role> roles,
-    IRepository<RoleAssignment> roleAssignments,
-    IRepository<SystemSettings> settings,
-    ISignalStore signals)
+/// <summary>Liefert den Speicher je Entitätstyp (Dateien, Arbeitsspeicher, später EF Core).</summary>
+public interface IRepositoryFactory
 {
-    public IRepository<Plant> Plants { get; } = plants;
+    IRepository<T> For<T>()
+        where T : class, IEntity;
+}
 
-    public IRepository<Machine> Machines { get; } = machines;
+/// <summary>Bündelt alle Speicher einer Installation.</summary>
+public sealed class IncludisData(IRepositoryFactory repositories, ISignalStore signals)
+{
+    private readonly IRepository<SystemSettings> settings = repositories.For<SystemSettings>();
 
-    public IRepository<Tool> Tools { get; } = tools;
+    public IRepository<Plant> Plants { get; } = repositories.For<Plant>();
 
-    public IRepository<Article> Articles { get; } = articles;
+    public IRepository<Machine> Machines { get; } = repositories.For<Machine>();
 
-    public IRepository<DowntimeReason> DowntimeReasons { get; } = downtimeReasons;
+    public IRepository<Tool> Tools { get; } = repositories.For<Tool>();
 
-    public IRepository<ScrapReason> ScrapReasons { get; } = scrapReasons;
+    public IRepository<Article> Articles { get; } = repositories.For<Article>();
 
-    public IRepository<CalendarDefinition> Calendars { get; } = calendars;
+    public IRepository<DowntimeReason> DowntimeReasons { get; } = repositories.For<DowntimeReason>();
 
-    public IRepository<ProductionOrder> Orders { get; } = orders;
+    public IRepository<ScrapReason> ScrapReasons { get; } = repositories.For<ScrapReason>();
 
-    public IRepository<OrderEvent> OrderEvents { get; } = orderEvents;
+    public IRepository<CalendarDefinition> Calendars { get; } = repositories.For<CalendarDefinition>();
 
-    public IRepository<ScrapBooking> ScrapBookings { get; } = scrapBookings;
+    public IRepository<ProductionOrder> Orders { get; } = repositories.For<ProductionOrder>();
 
-    public IRepository<DowntimeAssignment> DowntimeAssignments { get; } = downtimeAssignments;
+    public IRepository<OrderEvent> OrderEvents { get; } = repositories.For<OrderEvent>();
 
-    public IRepository<User> Users { get; } = users;
+    public IRepository<ScrapBooking> ScrapBookings { get; } = repositories.For<ScrapBooking>();
 
-    public IRepository<Role> Roles { get; } = roles;
+    public IRepository<DowntimeAssignment> DowntimeAssignments { get; } = repositories.For<DowntimeAssignment>();
 
-    public IRepository<RoleAssignment> RoleAssignments { get; } = roleAssignments;
+    public IRepository<User> Users { get; } = repositories.For<User>();
+
+    public IRepository<Role> Roles { get; } = repositories.For<Role>();
+
+    public IRepository<RoleAssignment> RoleAssignments { get; } = repositories.For<RoleAssignment>();
+
+    public IRepository<ProcessChannel> Channels { get; } = repositories.For<ProcessChannel>();
+
+    public IRepository<ShopfloorTask> Tasks { get; } = repositories.For<ShopfloorTask>();
+
+    public IRepository<MaintenancePlan> MaintenancePlans { get; } = repositories.For<MaintenancePlan>();
+
+    public IRepository<LabelTemplate> LabelTemplates { get; } = repositories.For<LabelTemplate>();
+
+    public IRepository<LabelPrinter> LabelPrinters { get; } = repositories.For<LabelPrinter>();
+
+    public IRepository<WorkDocument> Documents { get; } = repositories.For<WorkDocument>();
+
+    public IRepository<ErpFeedback> ErpFeedbacks { get; } = repositories.For<ErpFeedback>();
 
     public ISignalStore Signals { get; } = signals;
 

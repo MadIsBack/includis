@@ -52,42 +52,28 @@ public sealed class InMemorySignalStore : ISignalStore
     }
 }
 
+public sealed class InMemoryRepositoryFactory : IRepositoryFactory
+{
+    private readonly ConcurrentDictionary<Type, object> _repositories = new();
+
+    public IRepository<T> For<T>()
+        where T : class, IEntity =>
+        (IRepository<T>)_repositories.GetOrAdd(typeof(T), _ => new InMemoryRepository<T>());
+}
+
+public sealed class JsonFileRepositoryFactory(string directory) : IRepositoryFactory
+{
+    private readonly ConcurrentDictionary<Type, object> _repositories = new();
+
+    public IRepository<T> For<T>()
+        where T : class, IEntity =>
+        (IRepository<T>)_repositories.GetOrAdd(typeof(T), _ => new JsonFileRepository<T>(directory));
+}
+
 /// <summary>Erzeugt eine <see cref="IncludisData"/> mit einer Speicherart.</summary>
 public static class IncludisDataFactory
 {
-    public static IncludisData InMemory() => new(
-        new InMemoryRepository<Plant>(),
-        new InMemoryRepository<Machine>(),
-        new InMemoryRepository<Tool>(),
-        new InMemoryRepository<Article>(),
-        new InMemoryRepository<DowntimeReason>(),
-        new InMemoryRepository<ScrapReason>(),
-        new InMemoryRepository<Calendar.CalendarDefinition>(),
-        new InMemoryRepository<ProductionOrder>(),
-        new InMemoryRepository<OrderEvent>(),
-        new InMemoryRepository<ScrapBooking>(),
-        new InMemoryRepository<DowntimeAssignment>(),
-        new InMemoryRepository<Core.Security.User>(),
-        new InMemoryRepository<Core.Security.Role>(),
-        new InMemoryRepository<Core.Security.RoleAssignment>(),
-        new InMemoryRepository<SystemSettings>(),
-        new InMemorySignalStore());
+    public static IncludisData InMemory() => new(new InMemoryRepositoryFactory(), new InMemorySignalStore());
 
-    public static IncludisData Files(string directory) => new(
-        new JsonFileRepository<Plant>(directory),
-        new JsonFileRepository<Machine>(directory),
-        new JsonFileRepository<Tool>(directory),
-        new JsonFileRepository<Article>(directory),
-        new JsonFileRepository<DowntimeReason>(directory),
-        new JsonFileRepository<ScrapReason>(directory),
-        new JsonFileRepository<Calendar.CalendarDefinition>(directory),
-        new JsonFileRepository<ProductionOrder>(directory),
-        new JsonFileRepository<OrderEvent>(directory),
-        new JsonFileRepository<ScrapBooking>(directory),
-        new JsonFileRepository<DowntimeAssignment>(directory),
-        new JsonFileRepository<Core.Security.User>(directory),
-        new JsonFileRepository<Core.Security.Role>(directory),
-        new JsonFileRepository<Core.Security.RoleAssignment>(directory),
-        new JsonFileRepository<SystemSettings>(directory),
-        new FileSignalStore(directory));
+    public static IncludisData Files(string directory) => new(new JsonFileRepositoryFactory(directory), new FileSignalStore(directory));
 }

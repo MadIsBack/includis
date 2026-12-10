@@ -19,6 +19,9 @@ public sealed class SimulatorOptions
     public double TimeFactor { get; set; } = 1;
 
     public int? Seed { get; set; }
+
+    /// <summary>Prozesswert „Temperatur“ und Energiezähler „Energie“ mitsimulieren.</summary>
+    public bool ProcessData { get; set; } = true;
 }
 
 /// <summary>
@@ -36,9 +39,24 @@ public sealed class SimulatedSignalSource(IOptions<SimulatorOptions> options, Ti
         var machines = o.Machines.Count > 0 ? o.Machines.Distinct() : ["M01"];
         var states = machines.ToDictionary(m => m, _ => new MachineState());
 
+        var lastProcess = DateTimeOffset.MinValue;
         while (!cancellationToken.IsCancellationRequested)
         {
             var now = timeProvider.GetUtcNow();
+            if (o.ProcessData && (now - lastProcess).TotalSeconds * o.TimeFactor >= 10)
+            {
+                lastProcess = now;
+                foreach (var (machine, state) in states)
+                {
+                    var running = state.StoppedUntil is null && state.LastCycleEnd is not null;
+                    state.Temperature += (running ? 0.4 : -0.6) + (random.NextDouble() - 0.5);
+                    state.Temperature = Math.Clamp(state.Temperature, 150, 240);
+                    state.Energy += running ? 0.05 : 0.008;
+                    yield return new MachineSignal(machine, now, SignalKind.Process, Math.Round(state.Temperature, 1), "Temperatur");
+                    yield return new MachineSignal(machine, now, SignalKind.Process, Math.Round(state.Energy, 3), "Energie");
+                }
+            }
+
             foreach (var (machine, state) in states)
             {
                 if (state.StoppedUntil is { } until)
@@ -89,5 +107,9 @@ public sealed class SimulatedSignalSource(IOptions<SimulatorOptions> options, Ti
         public DateTimeOffset? LastCycleEnd { get; set; }
 
         public DateTimeOffset? StoppedUntil { get; set; }
+
+        public double Temperature { get; set; } = 200;
+
+        public double Energy { get; set; } = 1000;
     }
 }

@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @implements IDisposable
 @inject MachineStatusService StatusService
+@inject TaskService Tasks
 
 <PageTitle>Leitstand – INCLUDIS 10.1</PageTitle>
 
@@ -60,6 +61,10 @@ else
                         {
                             <div class="small text-@(t.Exceeded ? "danger" : "warning") fw-bold">Werkzeug @t.Tool.Number: @Fmt.Number(t.Strokes) / @Fmt.Number(t.Life ?? 0) Hübe</div>
                         }
+                        @if (openTasks.TryGetValue(s.Machine.Id, out var n))
+                        {
+                            <div class="small"><a href="aufgaben" class="text-info fw-bold">@n offene Aufgabe@(n == 1 ? string.Empty : "n")</a></div>
+                        }
                     </div>
                 </div>
             </div>
@@ -70,13 +75,20 @@ else
 @code {
     private IReadOnlyList<MachineStatus>? statuses;
     private Timer? timer;
+    private Dictionary<Guid, int> openTasks = [];
+
+    private void Load()
+    {
+        statuses = StatusService.All();
+        openTasks = Tasks.Open().GroupBy(t => t.MachineId).ToDictionary(g => g.Key, g => g.Count());
+    }
 
     protected override void OnInitialized()
     {
-        statuses = StatusService.All();
+        Load();
         timer = new Timer(_ => InvokeAsync(() =>
         {
-            statuses = StatusService.All();
+            Load();
             StateHasChanged();
         }), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
     }

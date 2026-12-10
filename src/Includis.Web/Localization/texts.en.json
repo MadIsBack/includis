@@ -51,5 +51,13 @@
   "terminal.username": "User name",
   "terminal.password": "Password",
   "terminal.anonymous": "Booking without login is possible",
-  "terminal.unknownUser": "Login failed"
+  "terminal.unknownUser": "Login failed",
+  "terminal.documents": "Drawings and instructions",
+  "terminal.printLabel": "Print label",
+  "terminal.quantityPerContainer": "Quantity per container",
+  "terminal.copies": "Number of labels",
+  "terminal.print": "Print",
+  "terminal.printed": "Labels sent",
+  "terminal.tasks": "Open tasks",
+  "terminal.taskDone": "Done"
 }

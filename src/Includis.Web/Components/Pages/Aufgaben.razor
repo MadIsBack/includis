@@ -1,0 +1,159 @@
+@page "/aufgaben"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IncludisData Data
+@inject TaskService Tasks
+@inject MaintenanceService Maintenance
+
+<PageTitle>Aufgaben und Wartung – INCLUDIS 10.1</PageTitle>
+
+<h1>Aufgaben und Wartung</h1>
+
+@if (message is not null)
+{
+    <div class="alert alert-success py-2">@message</div>
+}
+
+<h2 class="h5">Offene Aufgaben (BDA-Jobs)</h2>
+<table class="table table-sm align-middle">
+    <thead><tr><th>Seit</th><th>Maschine</th><th>Art</th><th>Aufgabe</th><th>Erledigt mit Notiz</th></tr></thead>
+    <tbody>
+        @foreach (var t in Tasks.Open())
+        {
+            <tr>
+                <td class="text-nowrap">@Fmt.Local(t.CreatedAt)</td>
+                <td>@Data.Machines.Get(t.MachineId)?.Number</td>
+                <td>@KindName(t.Kind)</td>
+                <td><strong>@t.Title</strong><div class="small text-muted">@t.Details</div></td>
+                <td>
+                    <div class="input-group input-group-sm">
+                        <input class="form-control" placeholder="Notiz" @bind="notes[t.Id]" />
+                        <button class="btn btn-success" @onclick="() => Complete(t)">Erledigt</button>
+                    </div>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<div class="card p-3 mb-4" style="max-width: 48rem">
+    <h3 class="h6">Aufgabe anlegen</h3>
+    <div class="row g-2">
+        <div class="col-md-3"><select class="form-select" @bind="newMachine">@foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Id">@m.Number</option> }</select></div>
+        <div class="col-md-4"><input class="form-control" placeholder="Titel" @bind="newTitle" /></div>
+        <div class="col-md-3"><input class="form-control" placeholder="Beschreibung" @bind="newDetails" /></div>
+        <div class="col-md-2"><button class="btn btn-primary w-100" @onclick="Create">Anlegen</button></div>
+    </div>
+</div>
+
+<h2 class="h5">Wartungspläne</h2>
+<table class="table table-sm align-middle">
+    <thead><tr><th>Maschine</th><th>Wartung</th><th>Intervall</th><th style="width: 25%">Stand</th><th>Zuletzt</th><th></th></tr></thead>
+    <tbody>
+        @foreach (var s in Maintenance.All())
+        {
+            <tr>
+                <td>@s.Machine.Number</td>
+                <td>@s.Plan.Name</td>
+                <td>@s.Plan.Interval.ToString("0.##") @MaintenanceService.Unit(s.Plan.Basis)</td>
+                <td>
+                    <div class="progress" role="progressbar" aria-valuenow="@((int)(s.Share * 100))" aria-valuemin="0" aria-valuemax="100">
+                        <div class="progress-bar bg-@(s.Due ? "danger" : s.Warning ? "warning" : "success")" style="width: @(Math.Min(100, (int)(s.Share * 100)))%">@s.Used.ToString("0.#")</div>
+                    </div>
+                </td>
+                <td>@Fmt.Local(s.Plan.LastDoneAt)</td>
+                <td><button class="btn btn-sm btn-outline-success" @onclick="() => Done(s.Plan)">Wartung erledigt</button></td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<div class="card p-3" style="max-width: 48rem">
+    <h3 class="h6">Wartungsplan anlegen</h3>
+    <div class="row g-2">
+        <div class="col-md-2"><select class="form-select" @bind="planMachine">@foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Id">@m.Number</option> }</select></div>
+        <div class="col-md-4"><input class="form-control" placeholder="Name, z. B. Schmierung" @bind="planName" /></div>
+        <div class="col-md-2"><input class="form-control" type="number" min="1" @bind="planInterval" /></div>
+        <div class="col-md-2">
+            <select class="form-select" @bind="planBasis">
+                <option value="@MaintenanceBasis.RunHours">Laufstunden</option>
+                <option value="@MaintenanceBasis.Strokes">Hübe</option>
+                <option value="@MaintenanceBasis.Days">Tage</option>
+            </select>
+        </div>
+        <div class="col-md-2"><button class="btn btn-primary w-100" @onclick="AddPlan">Anlegen</button></div>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private readonly Dictionary<Guid, string?> notes = new();
+    private Guid newMachine;
+    private string newTitle = string.Empty;
+    private string? newDetails;
+    private Guid planMachine;
+    private string planName = string.Empty;
+    private double planInterval = 100;
+    private MaintenanceBasis planBasis = MaintenanceBasis.RunHours;
+    private Guid? userId;
+    private string? message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = Fmt.UserId((await AuthState).User);
+        newMachine = planMachine = Data.Machines.All().OrderBy(m => m.Number).Select(m => m.Id).FirstOrDefault();
+        foreach (var t in Tasks.Open())
+        {
+            notes[t.Id] = null;
+        }
+    }
+
+    private static string KindName(TaskKind k) => k switch
+    {
+        TaskKind.CycleTolerance => "Taktzeit",
+        TaskKind.ProcessLimit => "Prozessgrenze",
+        TaskKind.Maintenance => "Wartung",
+        TaskKind.ToolLife => "Werkzeug",
+        _ => "manuell",
+    };
+
+    private void Complete(ShopfloorTask t)
+    {
+        Tasks.Complete(t.Id, userId, notes.GetValueOrDefault(t.Id));
+        message = $"Erledigt: {t.Title}";
+    }
+
+    private void Create()
+    {
+        if (string.IsNullOrWhiteSpace(newTitle))
+        {
+            return;
+        }
+
+        var (task, _) = Tasks.Create(newMachine, TaskKind.Manual, newTitle, newDetails);
+        notes[task.Id] = null;
+        newTitle = string.Empty;
+        newDetails = null;
+        message = "Aufgabe angelegt.";
+    }
+
+    private void Done(MaintenancePlan plan)
+    {
+        Maintenance.Done(plan.Id, userId);
+        message = $"Wartung „{plan.Name}“ erledigt; der Zähler beginnt neu.";
+    }
+
+    private void AddPlan()
+    {
+        if (string.IsNullOrWhiteSpace(planName) || planInterval <= 0)
+        {
+            return;
+        }
+
+        Data.MaintenancePlans.Save(new MaintenancePlan(Guid.NewGuid(), planMachine, planName, planBasis, planInterval) { LastDoneAt = DateTimeOffset.UtcNow });
+        planName = string.Empty;
+        message = "Wartungsplan angelegt.";
+    }
+}

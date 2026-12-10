@@ -49,6 +49,34 @@
         <label class="form-label">Standardsprache</label>
         <select class="form-select" @bind="language">@foreach (var (lang, langName) in Texts.Languages) { <option value="@lang">@langName</option> }</select>
     </div>
+    <hr />
+    <div class="row mb-3">
+        <div class="col-md-6">
+            <label class="form-label">Erwartete Leistung für die Plantafel [%]</label>
+            <input class="form-control" type="number" min="10" max="150" @bind="planningPercent" />
+            <div class="form-text">Solllaufzeit wird durch diesen Wert geteilt, damit Termine realistisch sind.</div>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Aufgabe nach n Takten außerhalb der Toleranz</label>
+            <input class="form-control" type="number" min="1" max="1000" @bind="cycleTaskCount" />
+            <div class="form-text">Die Toleranz ± % steht je Maschine in den Stammdaten.</div>
+        </div>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Rückmeldung an das ERP bei Auftragsende</label>
+        <select class="form-select" @bind="erpMode">
+            <option value="@ErpFeedbackMode.Off">Aus</option>
+            <option value="@ErpFeedbackMode.File">JSON-Datei in Verzeichnis schreiben</option>
+            <option value="@ErpFeedbackMode.Webhook">JSON per HTTP POST senden</option>
+        </select>
+        <input class="form-control mt-2" placeholder="Verzeichnis oder URL" @bind="erpTarget" />
+        <div class="form-text">Fehlgeschlagene Rückmeldungen werden jede Minute erneut versucht.</div>
+    </div>
+    <div class="mb-3 form-check">
+        <input class="form-check-input" type="checkbox" id="aiw" @bind="aiWrite" />
+        <label class="form-check-label" for="aiw">KI-Agenten dürfen buchen (MCP: Stillstandsgrund, Ausschuss, Aufgaben)</label>
+        <div class="form-text">Wirkt nur mit einem Schlüssel aus Includis:WriteApiKeys. Jede Buchung verlangt eine ausdrückliche Bestätigung.</div>
+    </div>
     <button class="btn btn-success w-auto" @onclick="Save">Speichern</button>
 </div>
 
@@ -63,6 +91,11 @@
     private bool loginPersonnel;
     private bool loginAnonymous;
     private string? message;
+    private int planningPercent;
+    private int cycleTaskCount;
+    private ErpFeedbackMode erpMode;
+    private string? erpTarget;
+    private bool aiWrite;
 
     protected override void OnInitialized()
     {
@@ -76,6 +109,11 @@
         loginPassword = s.TerminalLogin.Password;
         loginPersonnel = s.TerminalLogin.PersonnelNumber;
         loginAnonymous = s.TerminalLogin.Anonymous;
+        planningPercent = (int)Math.Round(s.PlanningPerformance * 100);
+        cycleTaskCount = s.CycleToleranceTaskCount;
+        erpMode = s.ErpFeedbackMode;
+        erpTarget = s.ErpFeedbackTarget;
+        aiWrite = s.AiWriteEnabled;
     }
 
     private void Save()
@@ -91,6 +129,11 @@
             {
                 Badge = loginBadge, Password = loginPassword, PersonnelNumber = loginPersonnel, Anonymous = loginAnonymous,
             },
+            PlanningPerformance = Math.Clamp(planningPercent, 10, 150) / 100.0,
+            CycleToleranceTaskCount = Math.Clamp(cycleTaskCount, 1, 1000),
+            ErpFeedbackMode = erpMode,
+            ErpFeedbackTarget = string.IsNullOrWhiteSpace(erpTarget) ? null : erpTarget.Trim(),
+            AiWriteEnabled = aiWrite,
         });
         message = "Gespeichert.";
     }

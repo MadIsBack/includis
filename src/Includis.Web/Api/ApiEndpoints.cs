@@ -11,13 +11,19 @@ using Includis.Web.Setup;
 
 namespace Includis.Web.Api;
 
-public sealed record SignalDto(DateTimeOffset Timestamp, SignalKind Kind, double Value);
+public sealed record SignalDto(DateTimeOffset Timestamp, SignalKind Kind, double Value, string? Channel = null);
 
 public sealed record SignalBatch(string Machine, List<SignalDto> Signals);
 
 public sealed record TransitionRequest(OrderStatus Status, string? Rfid, Guid? ReasonId, string? PersonnelNumber = null);
 
 public sealed record AssignStopRequest(DateTimeOffset Start, DateTimeOffset End, Guid ReasonId, string? Rfid, string? PersonnelNumber = null);
+
+public sealed record CreateTaskRequest(string Machine, string Title, string? Details);
+
+public sealed record CompleteTaskRequest(string? Note);
+
+public sealed record MoveRequest(string Machine, int Position);
 
 public sealed record ScrapRequest(long Quantity, Guid? ReasonId, string? Rfid, string? PersonnelNumber = null);
 
@@ -46,7 +52,7 @@ public static class ApiEndpoints
                 return Results.NotFound(new { error = $"Maschine {batch.Machine} unbekannt" });
             }
 
-            var count = ingest.Ingest(machine.Id, [.. batch.Signals.Select(s => new SignalRecord(machine.Id, s.Timestamp, s.Kind, s.Value))]);
+            var count = ingest.Ingest(machine.Id, [.. batch.Signals.Select(s => new SignalRecord(machine.Id, s.Timestamp, s.Kind, s.Value) { Channel = s.Channel })]);
             return Results.Ok(new { accepted = count });
         });
 
@@ -130,6 +136,55 @@ public static class ApiEndpoints
             return Results.Ok(s.ImportCsv(csv, plantId));
         });
 
+        // Aufgaben (BDA-Jobs) und Wartung
+        api.MapGet("/tasks", (string? machine, IncludisData d, TaskService s) =>
+            s.Open(machine is null ? null : d.MachineByNumber(machine)?.Id ?? Guid.Empty));
+        api.MapPost("/tasks", (CreateTaskRequest req, IncludisData d, TaskService s) =>
+            d.MachineByNumber(req.Machine) is { } m ? Results.Ok(s.Create(m.Id, TaskKind.Manual, req.Title, req.Details).Task) : Results.NotFound());
+        api.MapPost("/tasks/{id:guid}/complete", (Guid id, CompleteTaskRequest req, HttpContext http, TaskService s) =>
+            s.Complete(id, Fmt(http), req.Note));
+        api.MapGet("/maintenance", (MaintenanceService s) => s.All().Select(x => new { machine = x.Machine.Number, plan = x.Plan, x.Used, x.Share, x.Warning, x.Due }));
+        api.MapPost("/maintenance/{id:guid}/done", (Guid id, HttpContext http, MaintenanceService s) =>
+        {
+            s.Done(id, Fmt(http));
+            return Results.Ok();
+        });
+
+        // Prozessdaten, Energie, Plantafel, Ursachenhinweise
+        api.MapGet("/machines/{number}/process", (string number, string? channel, DateTimeOffset? from, DateTimeOffset? to, IncludisData d, TimeProvider t) =>
+            d.MachineByNumber(number) is { } m
+                ? Results.Ok(d.Signals.Read(m.Id, Window(d, m, from, to, t))
+                    .Where(s => s.Kind == SignalKind.Process && (channel is null || string.Equals(s.Channel, channel, StringComparison.OrdinalIgnoreCase)))
+                    .Select(s => new { s.Timestamp, s.Channel, s.Value }))
+                : Results.NotFound());
+        api.MapGet("/energy", (string? machines, string? group, Granularity? granularity, DateTimeOffset? from, DateTimeOffset? to, IncludisData d, EnergyService e, TimeProvider t) =>
+        {
+            var selected = SelectMachines(d, machines, group);
+            return selected.Count == 0 ? Results.NotFound()
+                : Results.Ok(e.ByPeriod([.. selected.Select(m => m.Id)], Window(d, selected[0], from, to, t), granularity ?? Granularity.Day));
+        });
+        api.MapGet("/machines/{number}/schedule", (string number, IncludisData d, ScheduleService s) =>
+            d.MachineByNumber(number) is { } m
+                ? Results.Ok(s.Plan(m.Id).Select(p => new { order = p.Order.Number, p.Order.Id, p.Order.Status, p.Start, p.End, p.RemainingQuantity, p.Order.DueDate, p.Late }))
+                : Results.NotFound());
+        api.MapPost("/orders/{id:guid}/move", (Guid id, MoveRequest req, IncludisData d, ScheduleService s) =>
+        {
+            var m = d.MachineByNumber(req.Machine);
+            if (m is null)
+            {
+                return Results.NotFound();
+            }
+
+            s.Move(id, m.Id, req.Position);
+            return Results.Ok();
+        });
+        api.MapGet("/insights", (string? machines, string? group, DateTimeOffset? from, DateTimeOffset? to, IncludisData d, InsightService s, TimeProvider t) =>
+        {
+            var selected = SelectMachines(d, machines, group);
+            return selected.Count == 0 ? Results.NotFound()
+                : Results.Ok(s.Analyze([.. selected.Select(m => m.Id)], Window(d, selected[0], from, to, t)));
+        });
+
         // Stammdaten (lesen); Pflege über die Oberfläche
         api.MapGet("/plants", (IncludisData d) => d.Plants.All());
         api.MapGet("/tools", (ToolLifeService s) => s.All());
@@ -151,6 +206,9 @@ public static class ApiEndpoints
             return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(KpiCsv(rows))).ToArray(), "text/csv", "kennzahlen.csv");
         });
     }
+
+    private static Guid? Fmt(HttpContext http) =>
+        Guid.TryParse(http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : null;
 
     public static object StatusDto(MachineStatus s) => new
     {
@@ -247,7 +305,9 @@ public static class ApiEndpoints
         return Results.Unauthorized();
     }
 
-    public static bool IsValidKey(HttpRequest request, IncludisOptions options)
+    public static bool IsValidKey(HttpRequest request, IncludisOptions options) => IsValidKey(request, [.. options.ApiKeys, .. options.WriteApiKeys]);
+
+    public static bool IsValidKey(HttpRequest request, IReadOnlyCollection<string> keys)
     {
         var key = request.Headers["X-Api-Key"].ToString();
         var auth = request.Headers.Authorization.ToString();
@@ -262,6 +322,6 @@ public static class ApiEndpoints
         }
 
         var given = Encoding.UTF8.GetBytes(key);
-        return options.ApiKeys.Any(k => k.Length > 0 && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(k), given));
+        return keys.Any(k => k.Length > 0 && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(k), given));
     }
 }

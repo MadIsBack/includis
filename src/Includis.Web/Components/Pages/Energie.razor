@@ -1,0 +1,96 @@
+@page "/energie"
+@attribute [Authorize(Policy = Activities.ReportsView)]
+@rendermode InteractiveServer
+@inject IncludisData Data
+@inject EnergyService Energy
+@inject TimeProvider Time
+
+<PageTitle>Energie – INCLUDIS 10.1</PageTitle>
+
+<h1>Energiemanagement</h1>
+<p class="text-muted">Verbrauch aus Zählerständen (Messkanäle der Art Energiezähler). „Im Stillstand“ ist Verbrauch, während die Maschine nicht läuft; er zeigt Einsparpotenzial.</p>
+
+<div class="row g-2 align-items-end mb-3">
+    <div class="col-md-3">
+        <label class="form-label">Maschine oder Gruppe</label>
+        <select class="form-select" @bind="selection">
+            <option value="*">Alle Maschinen</option>
+            @foreach (var g in Data.Machines.All().Select(m => m.Group).Where(g => g is not null).Distinct().Order()) { <option value="group:@g">Gruppe @g</option> }
+            @foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Number">@m.Number · @m.Name</option> }
+        </select>
+    </div>
+    <div class="col-md-2"><label class="form-label">Tage</label><input class="form-control" type="number" min="1" max="366" @bind="days" /></div>
+    <div class="col-md-2">
+        <label class="form-label">Aufteilung</label>
+        <select class="form-select" @bind="granularity">
+            <option value="@Granularity.Day">Tag</option>
+            <option value="@Granularity.Week">Woche</option>
+            <option value="@Granularity.Month">Monat</option>
+        </select>
+    </div>
+    <div class="col-md-2"><button class="btn btn-primary" @onclick="Calculate">Auswerten</button></div>
+</div>
+
+@if (total is not null)
+{
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <span class="badge fs-6 text-bg-primary">Gesamt @total.TotalKwh.ToString("N1") kWh</span>
+        <span class="badge fs-6 text-bg-light">Produktion @total.ProductiveKwh.ToString("N1") kWh</span>
+        <span class="badge fs-6 text-bg-warning">Stillstand @total.StandbyKwh.ToString("N1") kWh (@Fmt.Percent(total.TotalKwh > 0 ? total.StandbyKwh / total.TotalKwh : null))</span>
+        <span class="badge fs-6 text-bg-light">@(total.KwhPerGoodPart is { } tk ? $"{tk * 1000:N1} Wh je Gutteil" : "– je Gutteil")</span>
+    </div>
+
+    <table class="table table-sm">
+        <thead><tr><th>Zeitraum</th><th class="text-end">Gesamt kWh</th><th class="text-end">Produktion kWh</th><th class="text-end">Stillstand kWh</th><th class="text-end">Gutteile</th><th class="text-end">Wh je Gutteil</th><th style="width: 25%"></th></tr></thead>
+        <tbody>
+            @foreach (var r in rows)
+            {
+                var max = Math.Max(0.001, rows.Max(x => x.Result.TotalKwh));
+                <tr>
+                    <td>@r.Label</td>
+                    <td class="text-end">@r.Result.TotalKwh.ToString("N1")</td>
+                    <td class="text-end">@r.Result.ProductiveKwh.ToString("N1")</td>
+                    <td class="text-end">@r.Result.StandbyKwh.ToString("N1")</td>
+                    <td class="text-end">@Fmt.Number(r.Result.Good)</td>
+                    <td class="text-end">@(r.Result.KwhPerGoodPart is { } rk ? (rk * 1000).ToString("N1") : "–")</td>
+                    <td>
+                        <div class="d-flex" style="height: 10px">
+                            <div class="bg-primary" style="width: @((int)(r.Result.ProductiveKwh / max * 100))%"></div>
+                            <div class="bg-warning" style="width: @((int)(r.Result.StandbyKwh / max * 100))%"></div>
+                        </div>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private string selection = "*";
+    private int days = 7;
+    private Granularity granularity = Granularity.Day;
+    private IReadOnlyList<EnergyRow> rows = [];
+    private EnergyResult? total;
+
+    protected override void OnInitialized() => Calculate();
+
+    private void Calculate()
+    {
+        var machines = selection switch
+        {
+            "*" => Data.Machines.All().ToList(),
+            var s when s.StartsWith("group:") => Data.Machines.All().Where(m => m.Group == s[6..]).ToList(),
+            var s => Data.Machines.All().Where(m => m.Number == s).ToList(),
+        };
+        if (machines.Count == 0)
+        {
+            rows = [];
+            total = null;
+            return;
+        }
+
+        var now = Time.GetUtcNow();
+        rows = Energy.ByPeriod([.. machines.Select(m => m.Id)], new TimeInterval(now.AddDays(-Math.Clamp(days, 1, 366)), now), granularity);
+        total = Energy.Combine(rows.Select(r => r.Result));
+    }
+}

@@ -51,5 +51,13 @@
   "terminal.username": "Benutzername",
   "terminal.password": "Kennwort",
   "terminal.anonymous": "Buchen ohne Anmeldung möglich",
-  "terminal.unknownUser": "Anmeldung fehlgeschlagen"
+  "terminal.unknownUser": "Anmeldung fehlgeschlagen",
+  "terminal.documents": "Zeichnungen und Anweisungen",
+  "terminal.printLabel": "Etikett drucken",
+  "terminal.quantityPerContainer": "Menge je Behälter",
+  "terminal.copies": "Anzahl Etiketten",
+  "terminal.print": "Drucken",
+  "terminal.printed": "Etiketten gesendet",
+  "terminal.tasks": "Offene Aufgaben",
+  "terminal.taskDone": "Erledigt"
 }

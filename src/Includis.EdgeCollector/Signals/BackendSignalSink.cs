@@ -124,7 +124,7 @@ public sealed class BackendSignalSink : ISignalSink, IHostedService, IDisposable
         {
             foreach (var group in signals.GroupBy(s => s.MachineNumber))
             {
-                var body = new { machine = group.Key, signals = group.Select(s => new { s.Timestamp, s.Kind, s.Value }) };
+                var body = new { machine = group.Key, signals = group.Select(s => new { s.Timestamp, s.Kind, s.Value, s.Channel }) };
                 var response = await _http.PostAsJsonAsync("api/signals", body, Json, ct);
                 if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
                 {

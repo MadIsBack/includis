@@ -1,0 +1,110 @@
+@page "/prozessdaten"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IncludisData Data
+@inject TimeProvider Time
+
+<PageTitle>Prozessdaten – INCLUDIS 10.1</PageTitle>
+
+<h1>Prozessdaten</h1>
+
+<div class="row g-2 align-items-end mb-3">
+    <div class="col-md-3">
+        <label class="form-label">Maschine</label>
+        <select class="form-select" @bind="machineId" @bind:after="Load">
+            @foreach (var m in Data.Machines.All().OrderBy(m => m.Number))
+            {
+                <option value="@m.Id">@m.Number · @m.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2">
+        <label class="form-label">Zeitraum</label>
+        <select class="form-select" @bind="hours" @bind:after="Load">
+            <option value="1">1 Stunde</option>
+            <option value="8">8 Stunden</option>
+            <option value="24">24 Stunden</option>
+            <option value="168">7 Tage</option>
+        </select>
+    </div>
+    <div class="col-md-2"><button class="btn btn-outline-primary" @onclick="Load">Aktualisieren</button></div>
+</div>
+
+@if (channels.Count == 0)
+{
+    <p class="text-muted">Für diese Maschine sind keine Prozesskanäle angelegt (Stammdaten → Messkanäle).</p>
+}
+
+@foreach (var c in channels)
+{
+    var values = series.GetValueOrDefault(c.Name) ?? [];
+    <div class="card p-3 mb-3">
+        <div class="d-flex justify-content-between">
+            <h2 class="h6 mb-2">@c.Name [@c.Unit]</h2>
+            <span class="small text-muted">Grenzen @(c.Min?.ToString("0.##") ?? "–") bis @(c.Max?.ToString("0.##") ?? "–")</span>
+        </div>
+        @if (values.Count == 0)
+        {
+            <p class="text-muted small mb-0">Keine Werte im Zeitraum.</p>
+        }
+        else
+        {
+            var lo = Math.Min(values.Min(v => v.Value), c.Min ?? double.MaxValue);
+            var hi = Math.Max(values.Max(v => v.Value), c.Max ?? double.MinValue);
+            if (hi - lo < 1e-9) { hi = lo + 1; }
+            var span = (to - from).TotalSeconds;
+            double X(DateTimeOffset t) => 40 + (t - from).TotalSeconds / span * 900;
+            double Y(double v) => 170 - (v - lo) / (hi - lo) * 150;
+            var violations = values.Count(v => MonitoringService.IsViolation(c, v.Value));
+            <svg viewBox="0 0 950 190" class="w-100" style="max-height: 220px" role="img" aria-label="Verlauf @c.Name">
+                @if (c.Max is { } max)
+                {
+                    <line x1="40" x2="940" y1="@Y(max)" y2="@Y(max)" stroke="#dc3545" stroke-dasharray="4 4" />
+                }
+                @if (c.Min is { } min)
+                {
+                    <line x1="40" x2="940" y1="@Y(min)" y2="@Y(min)" stroke="#dc3545" stroke-dasharray="4 4" />
+                }
+                <polyline fill="none" stroke="#0d6efd" stroke-width="1.5" points="@string.Join(' ', values.Select(v => $"{X(v.Timestamp):0.#},{Y(v.Value):0.#}"))" />
+                @foreach (var v in values.Where(v => MonitoringService.IsViolation(c, v.Value)).Take(200))
+                {
+                    <circle cx="@X(v.Timestamp).ToString("0.#")" cy="@Y(v.Value).ToString("0.#")" r="2.5" fill="#dc3545" />
+                }
+                @((MarkupString)$"<text x=\"2\" y=\"24\" font-size=\"11\" fill=\"#555\">{hi:0.#}</text><text x=\"2\" y=\"172\" font-size=\"11\" fill=\"#555\">{lo:0.#}</text>")
+            </svg>
+            <div class="small d-flex gap-3">
+                <span>Min @values.Min(v => v.Value).ToString("0.##")</span>
+                <span>Max @values.Max(v => v.Value).ToString("0.##")</span>
+                <span>Ø @values.Average(v => v.Value).ToString("0.##")</span>
+                <span>Letzter Wert @values[^1].Value.ToString("0.##") (@Fmt.Local(values[^1].Timestamp))</span>
+                <span class="@(violations > 0 ? "text-danger fw-bold" : string.Empty)">Grenzverletzungen @violations</span>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private Guid machineId;
+    private int hours = 8;
+    private DateTimeOffset from;
+    private DateTimeOffset to;
+    private List<ProcessChannel> channels = [];
+    private Dictionary<string, List<SignalRecord>> series = [];
+
+    protected override void OnInitialized()
+    {
+        machineId = Data.Machines.All().OrderBy(m => m.Number).Select(m => m.Id).FirstOrDefault();
+        Load();
+    }
+
+    private void Load()
+    {
+        to = Time.GetUtcNow();
+        from = to.AddHours(-hours);
+        channels = [.. Data.Channels.All().Where(c => c.MachineId == machineId && c.Kind == ChannelKind.Process).OrderBy(c => c.Name)];
+        series = Data.Signals.Read(machineId, new TimeInterval(from, to))
+            .Where(s => s.Kind == SignalKind.Process && s.Channel is not null)
+            .GroupBy(s => s.Channel!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.OrderBy(s => s.Timestamp).ToList(), StringComparer.OrdinalIgnoreCase);
+    }
+}

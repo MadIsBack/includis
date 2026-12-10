@@ -1,0 +1,106 @@
+@page "/ki"
+@attribute [Authorize(Policy = Activities.ReportsView)]
+@rendermode InteractiveServer
+@using System.Text.Json.Nodes
+@inject AiAssistant Assistant
+
+<PageTitle>KI-Assistent – INCLUDIS 10.1</PageTitle>
+
+<h1>KI-Assistent</h1>
+<p class="text-muted">Fragen zur Produktion in eigenen Worten. Der Assistent liest die Daten über dieselben Abfragen wie der MCP-Server und ändert nichts.</p>
+
+@if (!Assistant.IsConfigured)
+{
+    <div class="alert alert-warning">Der KI-Assistent ist nicht eingerichtet. In appsettings.json unter <code>Includis:Ai:ApiKey</code> einen API-Schlüssel der Claude-API eintragen. Der Server braucht Zugang zu api.anthropic.com.</div>
+}
+
+<div class="mb-3" style="max-width: 60rem">
+    @foreach (var (question, answer) in turns)
+    {
+        <div class="mb-2"><span class="badge text-bg-secondary me-2">Frage</span>@question</div>
+        <div class="card p-3 mb-3">
+            <div style="white-space: pre-wrap">@answer.Text</div>
+            @if (answer.ToolsUsed.Count > 0)
+            {
+                <div class="small text-muted mt-2">Abgefragt: @string.Join(", ", answer.ToolsUsed.Distinct())</div>
+            }
+        </div>
+    }
+    @if (busy)
+    {
+        <div class="text-muted">Denke nach …</div>
+    }
+    @if (error is not null)
+    {
+        <div class="alert alert-danger">@error</div>
+    }
+</div>
+
+<div class="input-group" style="max-width: 60rem">
+    <input class="form-control" placeholder="z. B. Warum war die OEE an M01 gestern niedrig?" @bind="input" @bind:event="oninput" @onkeydown="Key" disabled="@busy" />
+    <button class="btn btn-primary" @onclick="Ask" disabled="@(busy || string.IsNullOrWhiteSpace(input))">Fragen</button>
+    <button class="btn btn-outline-secondary" @onclick="Reset">Neu</button>
+</div>
+<div class="d-flex flex-wrap gap-2 mt-2">
+    @foreach (var example in Examples)
+    {
+        <button class="btn btn-sm btn-outline-secondary" @onclick="() => { input = example; }">@example</button>
+    }
+</div>
+
+@code {
+    private static readonly string[] Examples =
+    [
+        "Wie läuft die Produktion gerade?",
+        "Welche Stillstandsgründe kosten diese Woche am meisten Zeit?",
+        "Gibt es Auffälligkeiten an den Pressen?",
+        "Welche Aufträge werden zu spät fertig?",
+    ];
+
+    private readonly List<(string Question, AiAnswer Answer)> turns = [];
+    private JsonArray history = [];
+    private string input = string.Empty;
+    private bool busy;
+    private string? error;
+
+    private async Task Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await Ask();
+        }
+    }
+
+    private async Task Ask()
+    {
+        var question = input.Trim();
+        if (question.Length == 0 || busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        input = string.Empty;
+        try
+        {
+            var answer = await Assistant.AskAsync(history, question, CancellationToken.None);
+            turns.Add((question, answer));
+        }
+        catch (Exception ex) when (ex is IncludisException or HttpRequestException or TaskCanceledException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void Reset()
+    {
+        turns.Clear();
+        history = [];
+        error = null;
+    }
+}

@@ -4,6 +4,7 @@
 @inject IncludisData Data
 @inject KpiService Kpis
 @inject DowntimeService Downtimes
+@inject InsightService InsightsService
 
 <PageTitle>Auswertungen – INCLUDIS 10.1</PageTitle>
 
@@ -47,6 +48,19 @@
 @if (message is not null)
 {
     <div class="alert alert-warning">@message</div>
+}
+
+@if (insights.Count > 0)
+{
+    <div class="card p-3 mb-3 border-info">
+        <h2 class="h6">Ursachenhinweise (Vergleich mit den vier Zeiträumen davor)</h2>
+        <ul class="mb-0">
+            @foreach (var i in insights)
+            {
+                <li class="@(i.Level == InsightLevel.High ? "text-danger" : string.Empty)"><strong>@i.Title</strong> – @i.Detail</li>
+            }
+        </ul>
+    </div>
 }
 
 @if (total is not null)
@@ -130,6 +144,7 @@
     private sealed record ParetoRow(string Reason, string Kind, int Count, TimeSpan Duration);
 
     private string selection = "*";
+    private IReadOnlyList<Insight> insights = [];
     private DateTime from = DateTime.Today.AddDays(-6);
     private DateTime to = DateTime.Today;
     private string split = "Day";
@@ -184,6 +199,7 @@
             message = "Keine Maschine ausgewählt.";
             rows = [];
             total = null;
+            insights = [];
             return;
         }
 
@@ -205,6 +221,7 @@
             rows = [.. Kpis.ByPeriod([.. machines.Select(m => m.Id)], period, Enum.Parse<Granularity>(split))];
         }
 
+        insights = InsightsService.Analyze([.. machines.Select(m => m.Id)], period);
         total = rows.Count > 0 ? KpiAggregate.Combine([.. rows.Select(r => r.Result)]) : null;
         pareto = [.. machines
             .SelectMany(m => Downtimes.Stops(m.Id, period))

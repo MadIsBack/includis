@@ -9,9 +9,10 @@ public sealed class LoggingSignalSink(ILogger<LoggingSignalSink> logger) : ISign
     public ValueTask WriteAsync(MachineSignal signal, CancellationToken cancellationToken)
     {
         logger.LogInformation(
-            "{Machine} {Kind} = {Value} @ {Timestamp:O}",
+            "{Machine} {Kind}{Channel} = {Value} @ {Timestamp:O}",
             signal.MachineNumber,
             signal.Kind,
+            signal.Channel is null ? string.Empty : $" {signal.Channel}",
             signal.Value,
             signal.Timestamp);
         return ValueTask.CompletedTask;

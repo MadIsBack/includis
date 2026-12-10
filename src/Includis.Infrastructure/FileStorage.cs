@@ -223,3 +223,84 @@ public sealed class SmtpOptions
 
     public string From { get; set; } = "includis@localhost";
 }
+
+/// <summary>Dokumente als Dateien im Datenordner.</summary>
+public sealed class FileDocumentStore(string directory) : IDocumentStore
+{
+    private string PathOf(Guid id) => Path.Combine(directory, "documents", id.ToString("N"));
+
+    public async Task SaveAsync(Guid id, Stream content, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(Path.Combine(directory, "documents"));
+        await using var file = File.Create(PathOf(id));
+        await content.CopyToAsync(file, cancellationToken);
+    }
+
+    public Stream? Open(Guid id) => File.Exists(PathOf(id)) ? File.OpenRead(PathOf(id)) : null;
+
+    public void Delete(Guid id)
+    {
+        if (File.Exists(PathOf(id)))
+        {
+            File.Delete(PathOf(id));
+        }
+    }
+}
+
+/// <summary>Raw-Druck über TCP (ZPL an Port 9100).</summary>
+public sealed class TcpLabelTransport : ILabelTransport
+{
+    public async Task SendAsync(LabelPrinter printer, string content, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        using var client = new System.Net.Sockets.TcpClient();
+        await client.ConnectAsync(printer.Host, printer.Port, timeout.Token);
+        await using var stream = client.GetStream();
+        await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(content), timeout.Token);
+        await stream.FlushAsync(timeout.Token);
+    }
+}
+
+/// <summary>Sendet ERP-Rückmeldungen als Datei (JSON und CSV) oder per Webhook (HTTP POST).</summary>
+public sealed class ErpFeedbackSender(IncludisData data, ErpFeedbackService feedback, HttpClient http)
+{
+    public async Task<int> SendPendingAsync(CancellationToken ct)
+    {
+        var settings = data.Settings;
+        if (settings.ErpFeedbackMode == ErpFeedbackMode.Off || string.IsNullOrWhiteSpace(settings.ErpFeedbackTarget))
+        {
+            return 0;
+        }
+
+        var sent = 0;
+        foreach (var f in feedback.Pending())
+        {
+            try
+            {
+                if (settings.ErpFeedbackMode == ErpFeedbackMode.File)
+                {
+                    Directory.CreateDirectory(settings.ErpFeedbackTarget);
+                    var file = Path.Combine(settings.ErpFeedbackTarget, $"rueckmeldung_{f.CreatedAt:yyyyMMdd_HHmmss}_{f.Id:N}.json");
+                    await File.WriteAllTextAsync(file + ".tmp", f.Payload, ct);
+                    File.Move(file + ".tmp", file, overwrite: true);
+                }
+                else
+                {
+                    using var content = new StringContent(f.Payload, System.Text.Encoding.UTF8, "application/json");
+                    using var response = await http.PostAsync(settings.ErpFeedbackTarget, content, ct);
+                    response.EnsureSuccessStatusCode();
+                }
+
+                feedback.MarkSent(f);
+                sent++;
+            }
+            catch (Exception ex) when (ex is IOException or HttpRequestException or UnauthorizedAccessException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                feedback.MarkFailed(f, ex.Message);
+            }
+        }
+
+        return sent;
+    }
+}

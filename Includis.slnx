@@ -11,5 +11,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/Includis.Application.Tests/Includis.Application.Tests.csproj" />
     <Project Path="tests/Includis.Kpi.Tests/Includis.Kpi.Tests.csproj" />
+    <Project Path="tests/Includis.Web.Tests/Includis.Web.Tests.csproj" />
   </Folder>
 </Solution>

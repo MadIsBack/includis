@@ -18,6 +18,9 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
 {
     private static readonly OrderStatus[] ActiveStates = [OrderStatus.Setup, OrderStatus.Production, OrderStatus.Interrupted];
 
+    /// <summary>Wird nach dem Beenden eines Auftrags ausgelöst (z. B. für die ERP-Rückmeldung).</summary>
+    public event Action<ProductionOrder>? Finished;
+
     public ProductionOrder Create(ProductionOrder order)
     {
         if (order.Multiplier < 1)
@@ -71,7 +74,13 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
         var ev = new OrderEvent(Guid.NewGuid(), order.Id, order.MachineId, time.GetUtcNow(), target, userId,
             target == OrderStatus.Interrupted ? reasonId : null);
         data.OrderEvents.Save(ev);
-        data.Orders.Save(order with { Status = target });
+        var updated = order with { Status = target };
+        data.Orders.Save(updated);
+        if (target == OrderStatus.Finished)
+        {
+            Finished?.Invoke(updated);
+        }
+
         return ev;
     }
 

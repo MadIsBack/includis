@@ -15,6 +15,33 @@ internal sealed class ManualTime(DateTimeOffset start) : TimeProvider
     public void Advance(TimeSpan by) => Now += by;
 }
 
+internal sealed class FakeLabelTransport : ILabelTransport
+{
+    public List<(LabelPrinter Printer, string Content)> Sent { get; } = [];
+
+    public Task SendAsync(LabelPrinter printer, string content, CancellationToken cancellationToken)
+    {
+        Sent.Add((printer, content));
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class MemoryDocumentStore : IDocumentStore
+{
+    private readonly Dictionary<Guid, byte[]> _files = [];
+
+    public async Task SaveAsync(Guid id, Stream content, CancellationToken cancellationToken)
+    {
+        using var ms = new MemoryStream();
+        await content.CopyToAsync(ms, cancellationToken);
+        _files[id] = ms.ToArray();
+    }
+
+    public Stream? Open(Guid id) => _files.TryGetValue(id, out var b) ? new MemoryStream(b) : null;
+
+    public void Delete(Guid id) => _files.Remove(id);
+}
+
 internal sealed class CollectingSender : INotificationSender
 {
     public List<string> Subjects { get; } = [];
@@ -55,8 +82,19 @@ internal sealed class Fixture
         Orders = new OrderService(Data, Time);
         Kpis = new KpiService(Data, Orders);
         Alerts = new AlertService(Data, Sender, Time);
-        Ingest = new SignalIngestService(Data, Orders, Alerts);
+        Tasks = new TaskService(Data, Time);
+        Monitoring = new MonitoringService(Data, Tasks, Alerts, Orders);
+        Ingest = new SignalIngestService(Data, Orders, Alerts, Monitoring);
+        Maintenance = new MaintenanceService(Data, Tasks, Alerts, Time);
+        Energy = new EnergyService(Data, Kpis, Orders);
+        Schedule = new ScheduleService(Data, Orders, Kpis, Time);
+        Feedback = new ErpFeedbackService(Data, Kpis, Orders, Time);
+        LabelTransport = new FakeLabelTransport();
+        Labels = new LabelService(Data, LabelTransport, Time);
+        Documents = new DocumentService(Data, new MemoryDocumentStore(), Time);
+        Import = new MasterDataImportService(Data);
         Downtimes = new DowntimeService(Data, Orders, Time);
+        Insights = new InsightService(Data, Kpis, Downtimes);
         Status = new MachineStatusService(Data, Orders, Kpis, new ToolLifeService(Data), Time);
     }
 
@@ -81,6 +119,28 @@ internal sealed class Fixture
     public AlertService Alerts { get; }
 
     public SignalIngestService Ingest { get; }
+
+    public TaskService Tasks { get; }
+
+    public MonitoringService Monitoring { get; }
+
+    public MaintenanceService Maintenance { get; }
+
+    public EnergyService Energy { get; }
+
+    public ScheduleService Schedule { get; }
+
+    public ErpFeedbackService Feedback { get; }
+
+    public FakeLabelTransport LabelTransport { get; }
+
+    public LabelService Labels { get; }
+
+    public DocumentService Documents { get; }
+
+    public MasterDataImportService Import { get; }
+
+    public InsightService Insights { get; }
 
     public DowntimeService Downtimes { get; }
 
