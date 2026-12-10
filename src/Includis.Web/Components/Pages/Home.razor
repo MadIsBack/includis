@@ -1,12 +1,85 @@
 ﻿@page "/"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject MachineStatusService StatusService
 
-<PageTitle>INCLUDIS 10.1</PageTitle>
+<PageTitle>Leitstand – INCLUDIS 10.1</PageTitle>
 
-<h1>INCLUDIS 10.1</h1>
+<h1>Leitstand</h1>
+<p class="text-muted">Live-Zustand aller Maschinen, Kennzahlen der laufenden Schicht. Aktualisiert alle 10 Sekunden.</p>
 
-<p>Grundgerüst des neuen MES. Bereits angebunden ist die Kennzahlen-Bibliothek; die übrigen Module folgen.</p>
+@if (statuses is null)
+{
+    <p>Lade …</p>
+}
+else if (statuses.Count == 0)
+{
+    <p>Noch keine Maschinen angelegt. <a href="stammdaten">Stammdaten öffnen</a></p>
+}
+else
+{
+    <div class="row g-3">
+        @foreach (var s in statuses)
+        {
+            <div class="col-12 col-md-6 col-xl-4">
+                <div class="card h-100 border-@(s.IsRunning ? "success" : "danger") border-2">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <strong>@s.Machine.Number · @s.Machine.Name</strong>
+                        <span class="badge text-bg-@(s.IsRunning ? "success" : "danger")">@(s.IsRunning ? "läuft" : "steht")</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="small text-muted mb-2">seit @Fmt.Local(s.Since)</div>
+                        <div class="mb-2">
+                            @if (s.ActiveOrder is { } o)
+                            {
+                                <span>Auftrag <strong>@o.Number</strong> · @Fmt.Status(o.Status)</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">Kein aktiver Auftrag</span>
+                            }
+                        </div>
+                        @if (s.CurrentShift is { } k)
+                        {
+                            <div class="d-flex gap-2 flex-wrap mb-2">
+                                <span class="badge fs-6 text-bg-@Fmt.Traffic(k.Oee)">OEE @Fmt.Percent(k.Oee)</span>
+                                <span class="badge text-bg-light">V @Fmt.Percent(k.EffectiveAvailability)</span>
+                                <span class="badge text-bg-light">L @Fmt.Percent(k.Performance)</span>
+                                <span class="badge text-bg-light">Q @Fmt.Percent(k.Quality)</span>
+                            </div>
+                            <div class="small text-muted">@s.CurrentShiftName · @Fmt.Number(k.Produced) Teile · ungebucht @Fmt.Minutes(k.UnbookedDowntime)</div>
+                        }
+                        @if (s.LastCycleSeconds is { } c)
+                        {
+                            <div class="small @(s.LastCycleWithinTolerance == false ? "text-danger fw-bold" : string.Empty)">
+                                Letzter Takt @c.ToString("0.0") s@(s.ActiveOrder is { } a ? $" (Soll {a.TargetCycle.TotalSeconds:0.0} s)" : string.Empty)
+                            </div>
+                        }
+                        @if (s.Tool is { } t && (t.Warning || t.Exceeded))
+                        {
+                            <div class="small text-@(t.Exceeded ? "danger" : "warning") fw-bold">Werkzeug @t.Tool.Number: @Fmt.Number(t.Strokes) / @Fmt.Number(t.Life ?? 0) Hübe</div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
 
-<ul>
-    <li><a href="kennzahlen">Kennzahlen</a>: Beispielschicht nach INCLUDIS-Definitionen</li>
-    <li><a href="werkstatt">Werkstatt-Terminal</a>: Entwurf der Bedienoberfläche</li>
-</ul>
+@code {
+    private IReadOnlyList<MachineStatus>? statuses;
+    private Timer? timer;
+
+    protected override void OnInitialized()
+    {
+        statuses = StatusService.All();
+        timer = new Timer(_ => InvokeAsync(() =>
+        {
+            statuses = StatusService.All();
+            StateHasChanged();
+        }), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+    }
+
+    public void Dispose() => timer?.Dispose();
+}

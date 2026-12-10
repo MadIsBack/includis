@@ -18,13 +18,21 @@ public static class Activities
     public const string ReportsView = "auswertungen.ansehen";
     public const string UsersManage = "benutzer.verwalten";
     public const string SettingsEdit = "einstellungen.bearbeiten";
+    public const string ToolReset = "werkzeug.zuruecksetzen";
+    public const string OrderImport = "auftrag.importieren";
+
+    public static IReadOnlyList<string> All { get; } =
+    [
+        OrderSetup, OrderStart, OrderInterrupt, OrderFinish, OrderEdit, OrderImport, ScrapBook, DowntimeBook,
+        MasterDataEdit, CalendarEdit, ReportsView, UsersManage, SettingsEdit, ToolReset,
+    ];
 }
 
 /// <summary>Rolle mit einer Menge von Tätigkeiten.</summary>
-public sealed record Role(Guid Id, string Name, IReadOnlySet<string> Activities);
+public sealed record Role(Guid Id, string Name, IReadOnlyList<string> Activities) : Domain.IEntity;
 
 /// <summary>Zuweisung einer Rolle an einen Benutzer; <c>PlantIds</c> leer bedeutet: alle Werke.</summary>
-public sealed record RoleAssignment(Guid UserId, Guid RoleId, IReadOnlySet<Guid> PlantIds);
+public sealed record RoleAssignment(Guid Id, Guid UserId, Guid RoleId, IReadOnlyList<Guid> PlantIds) : Domain.IEntity;
 
 public static class Authorization
 {
@@ -40,4 +48,53 @@ public static class Authorization
             && (a.PlantIds.Count == 0 || a.PlantIds.Contains(plantId))
             && roles.TryGetValue(a.RoleId, out var role)
             && role.Activities.Contains(activity));
+}
+
+/// <summary>Benutzer. Am Terminal meldet er sich per RFID-Code an, im Büro mit Kennwort.</summary>
+public sealed record User(Guid Id, string Login, string DisplayName) : Domain.IEntity
+{
+    public string? PasswordHash { get; init; }
+
+    /// <summary>Code, den der RFID-Leser liefert.</summary>
+    public string? RfidCode { get; init; }
+
+    public string Language { get; init; } = "de";
+
+    public bool IsActive { get; init; } = true;
+
+    public string? Email { get; init; }
+}
+
+/// <summary>Kennwort-Hashing mit PBKDF2 (SHA-256, 100.000 Runden, zufälliges Salz).</summary>
+public static class PasswordHasher
+{
+    private const int Iterations = 100_000;
+
+    public static string Hash(string password)
+    {
+        var salt = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+        var hash = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(
+            password, salt, Iterations, System.Security.Cryptography.HashAlgorithmName.SHA256, 32);
+        return $"pbkdf2-sha256${Iterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+    }
+
+    public static bool Verify(string password, string? stored)
+    {
+        if (stored is null)
+        {
+            return false;
+        }
+
+        var parts = stored.Split('$');
+        if (parts.Length != 4 || parts[0] != "pbkdf2-sha256" || !int.TryParse(parts[1], out var iterations))
+        {
+            return false;
+        }
+
+        var salt = Convert.FromBase64String(parts[2]);
+        var expected = Convert.FromBase64String(parts[3]);
+        var actual = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(
+            password, salt, iterations, System.Security.Cryptography.HashAlgorithmName.SHA256, expected.Length);
+        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(actual, expected);
+    }
 }

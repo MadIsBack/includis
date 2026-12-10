@@ -1,0 +1,77 @@
+@page "/einstellungen"
+@attribute [Authorize(Policy = Activities.SettingsEdit)]
+@rendermode InteractiveServer
+@inject IncludisData Data
+
+<PageTitle>Einstellungen – INCLUDIS 10.1</PageTitle>
+
+<h1>Einstellungen</h1>
+
+@if (message is not null)
+{
+    <div class="alert alert-success py-2">@message</div>
+}
+
+<div class="card p-3" style="max-width: 48rem">
+    <div class="mb-3">
+        <label class="form-label">Ausschuss im Auftrag</label>
+        <select class="form-select" @bind="scrapMode">
+            <option value="@ScrapMode.Booked">Manuell gebuchte Ausschussmenge</option>
+            <option value="@ScrapMode.ProducedMinusReportedGood">Produziert − gemeldete Gutmenge</option>
+        </select>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Ungebuchte Stillstände</label>
+        <select class="form-select" @bind="unbooked">
+            <option value="@UnbookedDowntimeMode.StandardReason">Eigener Standardgrund (wie INCLUDIS 8.5)</option>
+            <option value="@UnbookedDowntimeMode.NoReason">Ohne Grund</option>
+        </select>
+        <div class="form-text">In beiden Fällen senkt die Zeit die Verfügbarkeit. Ein Standardgrund kann nachträglich ersetzt werden.</div>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">E-Mail-Alarm bei ungebuchtem Stillstand ab [min] (0 = aus)</label>
+        <input class="form-control" type="number" min="0" @bind="alertMinutes" />
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Empfänger der Alarme (eine Adresse je Zeile)</label>
+        <textarea class="form-control" rows="3" @bind="recipients"></textarea>
+        <div class="form-text">Der Mailserver wird in appsettings.json unter Includis:Smtp eingetragen.</div>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Standardsprache</label>
+        <select class="form-select" @bind="language">@foreach (var (lang, langName) in Texts.Languages) { <option value="@lang">@langName</option> }</select>
+    </div>
+    <button class="btn btn-success w-auto" @onclick="Save">Speichern</button>
+</div>
+
+@code {
+    private ScrapMode scrapMode;
+    private UnbookedDowntimeMode unbooked;
+    private int alertMinutes;
+    private string recipients = string.Empty;
+    private string language = "de";
+    private string? message;
+
+    protected override void OnInitialized()
+    {
+        var s = Data.Settings;
+        scrapMode = s.ScrapMode;
+        unbooked = s.UnbookedDowntimeMode;
+        alertMinutes = s.UnbookedDowntimeAlertMinutes;
+        recipients = string.Join('\n', s.AlertRecipients);
+        language = s.DefaultLanguage;
+    }
+
+    private void Save()
+    {
+        Data.SaveSettings(Data.Settings with
+        {
+            ScrapMode = scrapMode,
+            UnbookedDowntimeMode = unbooked,
+            UnbookedDowntimeAlertMinutes = Math.Max(0, alertMinutes),
+            AlertRecipients = [.. recipients.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
+            DefaultLanguage = language,
+        });
+        message = "Gespeichert.";
+    }
+}

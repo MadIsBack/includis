@@ -1,0 +1,189 @@
+using Includis.Calendar;
+using Includis.Core.Domain;
+using Includis.Core.Time;
+using Includis.Kpi;
+
+namespace Includis.Application;
+
+/// <summary>Kennzahlen eines Zeitabschnitts mit Bezeichnung (Schicht, Tag, Woche, Monat).</summary>
+public sealed record KpiRow(string Label, TimeInterval Period, MachineKpiResult Result);
+
+/// <summary>Kennzahlen eines Auftrags.</summary>
+public sealed record OrderKpi(ProductionOrder Order, QuantityResult Quantities, MachineKpiResult? Times);
+
+/// <summary>Baut aus Rohdaten, Kalender und Buchungen die Eingaben der Kennzahlen-Bibliothek.</summary>
+public sealed class KpiService(IncludisData data, OrderService orders)
+{
+    public MachineKpiResult Calculate(Guid machineId, TimeInterval period) =>
+        KpiCalculator.Calculate(BuildInput(machineId, period, orderFilter: null));
+
+    /// <summary>Mehrere Maschinen zusammengefasst (Maschinengruppe, Werk).</summary>
+    public MachineKpiResult Calculate(IEnumerable<Guid> machineIds, TimeInterval period) =>
+        KpiAggregate.Combine([.. machineIds.Select(id => Calculate(id, period))]);
+
+    /// <summary>Kennzahlen je Schicht laut Kalender der Maschine.</summary>
+    public IReadOnlyList<KpiRow> ByShift(Guid machineId, TimeInterval period)
+    {
+        var machine = Machine(machineId);
+        return [.. data.CalendarOf(machine).GetShifts(period)
+            .Select(s => new KpiRow($"{s.ProductionDay:dd.MM.yyyy} {s.ShiftName}", s.Interval, Calculate(machineId, s.Interval)))];
+    }
+
+    /// <summary>Kennzahlen je Produktionstag, Woche oder Monat für eine oder mehrere Maschinen.</summary>
+    public IReadOnlyList<KpiRow> ByPeriod(IReadOnlyCollection<Guid> machineIds, TimeInterval period, Granularity granularity)
+    {
+        var first = Machine(machineIds.First());
+        var calendar = data.CalendarOf(first);
+        var tz = data.TimeZoneOf(first);
+        var rows = new List<KpiRow>();
+        var day = calendar.GetProductionDay(period.Start);
+        var lastDay = calendar.GetProductionDay(period.End.AddTicks(-1));
+
+        while (day <= lastDay)
+        {
+            var (label, nextDay) = granularity switch
+            {
+                Granularity.Day => (day.ToString("dd.MM.yyyy"), day.AddDays(1)),
+                Granularity.Week => ($"KW {System.Globalization.ISOWeek.GetWeekOfYear(day.ToDateTime(TimeOnly.MinValue))}/{System.Globalization.ISOWeek.GetYear(day.ToDateTime(TimeOnly.MinValue))}",
+                    day.AddDays(7 - ((int)day.DayOfWeek + 6) % 7)),
+                Granularity.Month => (day.ToString("MM.yyyy"), new DateOnly(day.Year, day.Month, 1).AddMonths(1)),
+                _ => throw new ArgumentOutOfRangeException(nameof(granularity)),
+            };
+
+            var start = Local(day, calendar.Model.ProductionDayStart, tz);
+            var end = Local(nextDay, calendar.Model.ProductionDayStart, tz);
+            var window = new TimeInterval(start, end).Intersect(period);
+            if (window is { } w)
+            {
+                rows.Add(new KpiRow(label, w, Calculate(machineIds, w)));
+            }
+
+            day = nextDay;
+        }
+
+        return rows;
+    }
+
+    /// <summary>Kennzahlen eines Auftrags über seine gesamte Laufzeit, mit gemeldeter Gutmenge und übernommenen Anfahrteilen.</summary>
+    public OrderKpi ForOrder(Guid orderId)
+    {
+        var order = data.Orders.Get(orderId) ?? throw new IncludisException("Den Auftrag gibt es nicht.");
+        var segments = orders.Segments(orderId);
+        var strokes = 0L;
+        var setupStrokes = 0L;
+        foreach (var s in segments)
+        {
+            var count = StrokesIn(order.MachineId, s.Interval);
+            if (s.Status == OrderStatus.Production)
+            {
+                strokes += count;
+            }
+            else if (s.Status == OrderStatus.Setup)
+            {
+                setupStrokes += count;
+            }
+        }
+
+        var quantities = new OrderQuantities(strokes, order.Multiplier, order.TargetCycle, order.TargetQuantity)
+        {
+            BookedScrap = data.ScrapBookings.All().Where(b => b.OrderId == orderId).Sum(b => b.Quantity),
+            ReportedGood = order.ReportedGood,
+            SetupStrokes = setupStrokes,
+            TransferredSetupParts = Math.Min(order.TransferredSetupParts, setupStrokes * order.Multiplier),
+        };
+        var q = QuantityCalculator.Calculate(quantities, data.Settings.ScrapMode);
+
+        MachineKpiResult? times = null;
+        if (segments.Count > 0)
+        {
+            var period = new TimeInterval(segments.Min(s => s.Interval.Start), segments.Max(s => s.Interval.End));
+            times = KpiCalculator.Calculate(BuildInput(order.MachineId, period, orderFilter: orderId));
+        }
+
+        return new OrderKpi(order, q, times);
+    }
+
+    /// <summary>Eingaben für die Kennzahlen-Bibliothek. Mit <paramref name="orderFilter"/> zählt nur dieser Auftrag.</summary>
+    public MachineKpiInput BuildInput(Guid machineId, TimeInterval period, Guid? orderFilter)
+    {
+        var machine = Machine(machineId);
+        var planned = data.CalendarOf(machine).GetPlannedIntervals(period);
+
+        var signals = data.Signals.Read(machineId, period);
+        var initial = data.Signals.LastBefore(machineId, SignalKind.Running, period.Start)?.Value > 0.5;
+        var running = SignalTimeline.BuildRunningIntervals(
+            signals.Where(s => s.Kind == SignalKind.Running).Select(s => new RunningSignal(s.Timestamp, s.Value > 0.5)),
+            period,
+            initial);
+
+        var reasons = data.DowntimeReasons.All().ToDictionary(r => r.Id);
+        var segments = orders.SegmentsOnMachine(machineId, period);
+
+        var setupReason = reasons.Values.FirstOrDefault(r => r.IsSetup);
+        var downtimes = data.DowntimeAssignments.All()
+            .Where(a => a.MachineId == machineId && a.Start < period.End && a.End > period.Start)
+            .Select(a => new DowntimeBooking(new TimeInterval(a.Start, a.End), a.ReasonId))
+            .Concat(segments
+                .Where(s => s.Status == OrderStatus.Interrupted && s.ReasonId is not null)
+                .Select(s => new DowntimeBooking(s.Interval, s.ReasonId)))
+            .Concat(setupReason is null
+                ? []
+                : segments.Where(s => s.Status == OrderStatus.Setup).Select(s => new DowntimeBooking(s.Interval, setupReason.Id)))
+            .ToList();
+
+        var production = new List<ProductionSlice>();
+        foreach (var group in segments.GroupBy(s => s.OrderId))
+        {
+            if (orderFilter is { } only && group.Key != only)
+            {
+                continue;
+            }
+
+            var order = data.Orders.Get(group.Key);
+            if (order is null)
+            {
+                continue;
+            }
+
+            var strokes = group.Where(s => s.Status == OrderStatus.Production).Sum(s => StrokesIn(machineId, s.Interval, signals));
+            var setupStrokes = group.Where(s => s.Status == OrderStatus.Setup).Sum(s => StrokesIn(machineId, s.Interval, signals));
+            var scrap = data.ScrapBookings.All()
+                .Where(b => b.OrderId == order.Id && b.MachineId == machineId && period.Contains(b.Timestamp))
+                .Sum(b => b.Quantity);
+
+            production.Add(new ProductionSlice(new OrderQuantities(strokes, order.Multiplier, order.TargetCycle, order.TargetQuantity)
+            {
+                BookedScrap = scrap,
+                SetupStrokes = setupStrokes,
+            }));
+        }
+
+        // Im Zeitraum ist nur gebuchter Ausschuss bekannt; „Produziert − gemeldete Gutmenge“ gilt auftragsbezogen (ForOrder).
+        return new MachineKpiInput(period, planned, running, downtimes, reasons, production, ScrapMode.Booked);
+    }
+
+    private long StrokesIn(Guid machineId, TimeInterval interval, IReadOnlyList<SignalRecord>? preloaded = null) =>
+        (long)(preloaded ?? data.Signals.Read(machineId, interval))
+            .Where(s => s.Kind == SignalKind.Stroke && interval.Contains(s.Timestamp))
+            .Sum(s => s.Value);
+
+    private Machine Machine(Guid id) => data.Machines.Get(id) ?? throw new IncludisException("Die Maschine gibt es nicht.");
+
+    private static DateTimeOffset Local(DateOnly day, TimeOnly time, TimeZoneInfo tz)
+    {
+        var local = day.ToDateTime(time, DateTimeKind.Unspecified);
+        while (tz.IsInvalidTime(local))
+        {
+            local = local.AddMinutes(30);
+        }
+
+        return new DateTimeOffset(local, tz.GetUtcOffset(local));
+    }
+}
+
+public enum Granularity
+{
+    Day,
+    Week,
+    Month,
+}

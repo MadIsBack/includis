@@ -8,22 +8,64 @@
 
 <div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
     <nav class="nav flex-column">
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Start
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="kennzahlen">
-                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Kennzahlen
-            </NavLink>
-        </div>
-
+        <AuthorizeView>
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                    <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Leitstand
+                </NavLink>
+            </div>
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="auftraege">
+                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Aufträge
+                </NavLink>
+            </div>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Activities.ReportsView">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="auswertungen">
+                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Auswertungen
+                </NavLink>
+            </div>
+        </AuthorizeView>
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="werkstatt">
                 <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Werkstatt
             </NavLink>
         </div>
+        <AuthorizeView>
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="werkzeuge">
+                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Werkzeuge
+                </NavLink>
+            </div>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Activities.MasterDataEdit">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="stammdaten">
+                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Stammdaten
+                </NavLink>
+            </div>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Activities.CalendarEdit">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="kalender">
+                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Kalender
+                </NavLink>
+            </div>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Activities.UsersManage">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="benutzer">
+                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Benutzer
+                </NavLink>
+            </div>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Activities.SettingsEdit">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="einstellungen">
+                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Einstellungen
+                </NavLink>
+            </div>
+        </AuthorizeView>
     </nav>
 </div>

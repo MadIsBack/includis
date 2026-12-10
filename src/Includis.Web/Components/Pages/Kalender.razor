@@ -1,0 +1,170 @@
+@page "/kalender"
+@attribute [Authorize(Policy = Activities.CalendarEdit)]
+@rendermode InteractiveServer
+@inject IncludisData Data
+
+<PageTitle>Kalender – INCLUDIS 10.1</PageTitle>
+
+<h1>Kalender</h1>
+<p class="text-muted">Schichtmodelle bestimmen die Plankapazität. Jedes Werk hat einen Kalender; Maschinen können einen eigenen bekommen. Änderungen wirken auf alle Kennzahlen, auch rückwirkend.</p>
+
+@if (message is not null)
+{
+    <div class="alert alert-success py-2">@message</div>
+}
+
+<div class="d-flex gap-2 mb-3">
+    <select class="form-select w-auto" @bind="selectedId" @bind:after="Load">
+        @foreach (var c in Data.Calendars.All().OrderBy(c => c.Name))
+        {
+            <option value="@c.Id">@c.Name (@Data.Plants.Get(c.PlantId)?.Name)</option>
+        }
+    </select>
+    <button class="btn btn-outline-primary" @onclick="AddCalendar">Neuer Kalender</button>
+</div>
+
+@if (calendar is not null)
+{
+    <div class="card p-3">
+        <div class="row g-2 mb-3">
+            <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" @bind="name" /></div>
+            <div class="col-md-3"><label class="form-label">Werk</label>
+                <select class="form-select" @bind="plantId">@foreach (var p in Data.Plants.All()) { <option value="@p.Id">@p.Name</option> }</select></div>
+            <div class="col-md-2"><label class="form-label">Produktionstag ab</label><input class="form-control" type="time" @bind="dayStart" /></div>
+        </div>
+
+        <h2 class="h6">Arbeitstage</h2>
+        <div class="d-flex gap-3 mb-3">
+            @foreach (var d in WeekDays)
+            {
+                <label class="form-check-label"><input class="form-check-input me-1" type="checkbox" checked="@days.Contains(d.Day)" @onchange="e => Toggle(d.Day, (bool)e.Value!)" />@d.Name</label>
+            }
+        </div>
+
+        <h2 class="h6">Schichten</h2>
+        <table class="table table-sm align-middle">
+            <thead><tr><th>Name</th><th>Beginn</th><th>Ende</th><th>Pausen (Beginn und Minuten, z. B. „09:00 15; 12:00 30“)</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var s in shifts)
+                {
+                    <tr>
+                        <td><input class="form-control form-control-sm" @bind="s.Name" /></td>
+                        <td><input class="form-control form-control-sm" type="time" @bind="s.Start" /></td>
+                        <td><input class="form-control form-control-sm" type="time" @bind="s.End" /></td>
+                        <td><input class="form-control form-control-sm" @bind="s.Breaks" /></td>
+                        <td><button class="btn btn-sm btn-link text-danger" @onclick="() => shifts.Remove(s)">entfernen</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <button class="btn btn-sm btn-outline-secondary mb-3 w-auto" @onclick="() => shifts.Add(new ShiftRow())">Schicht hinzufügen</button>
+
+        <h2 class="h6">Ausnahmen (Feiertage, Betriebsruhe, freie Schichten)</h2>
+        <table class="table table-sm align-middle w-auto">
+            <thead><tr><th>Produktionstag</th><th>Schicht (leer = ganzer Tag)</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var e in exceptions)
+                {
+                    <tr>
+                        <td><input class="form-control form-control-sm" type="date" @bind="e.Day" /></td>
+                        <td><select class="form-select form-select-sm" @bind="e.Shift"><option value="">ganzer Tag</option>@foreach (var s in shifts) { <option value="@s.Name">@s.Name</option> }</select></td>
+                        <td><button class="btn btn-sm btn-link text-danger" @onclick="() => exceptions.Remove(e)">entfernen</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <button class="btn btn-sm btn-outline-secondary mb-3 w-auto" @onclick="() => exceptions.Add(new ExceptionRow { Day = DateTime.Today })">Ausnahme hinzufügen</button>
+
+        <div><button class="btn btn-success" @onclick="Save">Speichern</button></div>
+    </div>
+}
+
+@code {
+    private sealed class ShiftRow { public string Name { get; set; } = "Neue Schicht"; public TimeOnly Start { get; set; } = new(6, 0); public TimeOnly End { get; set; } = new(14, 0); public string? Breaks { get; set; } }
+    private sealed class ExceptionRow { public DateTime Day { get; set; } public string? Shift { get; set; } }
+
+    private static readonly (DayOfWeek Day, string Name)[] WeekDays =
+    [
+        (DayOfWeek.Monday, "Mo"), (DayOfWeek.Tuesday, "Di"), (DayOfWeek.Wednesday, "Mi"), (DayOfWeek.Thursday, "Do"),
+        (DayOfWeek.Friday, "Fr"), (DayOfWeek.Saturday, "Sa"), (DayOfWeek.Sunday, "So"),
+    ];
+
+    private Guid selectedId;
+    private CalendarDefinition? calendar;
+    private string name = string.Empty;
+    private Guid plantId;
+    private TimeOnly dayStart;
+    private HashSet<DayOfWeek> days = [];
+    private List<ShiftRow> shifts = [];
+    private List<ExceptionRow> exceptions = [];
+    private string? message;
+
+    protected override void OnInitialized()
+    {
+        selectedId = Data.Calendars.All().OrderBy(c => c.Name).Select(c => c.Id).FirstOrDefault();
+        Load();
+    }
+
+    private void Load()
+    {
+        message = null;
+        calendar = Data.Calendars.Get(selectedId);
+        if (calendar is null)
+        {
+            return;
+        }
+
+        name = calendar.Name;
+        plantId = calendar.PlantId;
+        dayStart = calendar.ProductionDayStart;
+        days = [.. calendar.WorkingDays];
+        shifts = [.. calendar.Shifts.Select(s => new ShiftRow
+        {
+            Name = s.Name, Start = s.Start, End = s.End,
+            Breaks = string.Join("; ", s.Breaks.Select(b => $"{b.Start:HH\\:mm} {b.Minutes}")),
+        })];
+        exceptions = [.. calendar.Exceptions.Where(e => e.IsOff).Select(e => new ExceptionRow { Day = e.ProductionDay.ToDateTime(TimeOnly.MinValue), Shift = e.ShiftName })];
+    }
+
+    private void AddCalendar()
+    {
+        var plant = Data.Plants.All().First();
+        var c = CalendarDefinition.Standard(Guid.NewGuid(), plant.Id) with { Name = "Neuer Kalender" };
+        Data.Calendars.Save(c);
+        selectedId = c.Id;
+        Load();
+    }
+
+    private void Toggle(DayOfWeek day, bool on)
+    {
+        if (on)
+        {
+            days.Add(day);
+        }
+        else
+        {
+            days.Remove(day);
+        }
+    }
+
+    private void Save()
+    {
+        Data.Calendars.Save(calendar! with
+        {
+            Name = name,
+            PlantId = plantId,
+            ProductionDayStart = dayStart,
+            WorkingDays = [.. days],
+            Shifts = [.. shifts.Select(s => new ShiftEntry(s.Name, s.Start, s.End) { Breaks = ParseBreaks(s.Breaks) })],
+            Exceptions = [.. exceptions.Select(e => new CalendarException(DateOnly.FromDateTime(e.Day), string.IsNullOrEmpty(e.Shift) ? null : e.Shift, true))],
+        });
+        message = "Kalender gespeichert.";
+    }
+
+    private static List<BreakEntry> ParseBreaks(string? text) =>
+        [.. (text ?? string.Empty)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(p => p.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Where(p => p.Length == 2 && TimeOnly.TryParse(p[0], out _) && int.TryParse(p[1], out _))
+            .Select(p => new BreakEntry(TimeOnly.Parse(p[0]), int.Parse(p[1])))];
+}

@@ -1,27 +1,52 @@
+using Includis.Application;
+using Includis.Web.Api;
 using Includis.Web.Components;
+using Includis.Web.Setup;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+// Als Windows-Dienst bzw. hinter IIS lauffähig; unter Linux als systemd-Dienst oder Container.
+builder.AddIncludis();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
+app.SeedIncludis();
 
-// Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
+
+// Fachliche Fehler der API als 400 mit Meldung statt 500.
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next(context);
+    }
+    catch (IncludisException ex) when (context.Request.Path.StartsWithSegments("/api") && !context.Response.HasStarted)
+    {
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        await context.Response.WriteAsJsonAsync(new { error = ex.Message });
+    }
+});
+
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
-
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
+app.MapAccountEndpoints();
+app.MapIncludisApi();
+app.MapMcp();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 app.Run();
+
+/// <summary>Für Integrationstests.</summary>
+public partial class Program;

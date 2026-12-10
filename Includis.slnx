@@ -1,12 +1,15 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Includis.Application/Includis.Application.csproj" />
     <Project Path="src/Includis.Calendar/Includis.Calendar.csproj" />
     <Project Path="src/Includis.Core/Includis.Core.csproj" />
     <Project Path="src/Includis.EdgeCollector/Includis.EdgeCollector.csproj" />
+    <Project Path="src/Includis.Infrastructure/Includis.Infrastructure.csproj" />
     <Project Path="src/Includis.Kpi/Includis.Kpi.csproj" />
     <Project Path="src/Includis.Web/Includis.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Includis.Application.Tests/Includis.Application.Tests.csproj" />
     <Project Path="tests/Includis.Kpi.Tests/Includis.Kpi.Tests.csproj" />
   </Folder>
 </Solution>

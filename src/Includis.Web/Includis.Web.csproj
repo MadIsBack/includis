@@ -6,8 +6,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Includis.Calendar\Includis.Calendar.csproj" />
-    <ProjectReference Include="..\Includis.Kpi\Includis.Kpi.csproj" />
+    <ProjectReference Include="..\Includis.Infrastructure\Includis.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Localization\texts.*.json" WithCulture="false" LogicalName="Includis.Web.Localization.%(Filename)%(Extension)" />
+    <Content Remove="Localization\texts.*.json" />
   </ItemGroup>
 
 </Project>

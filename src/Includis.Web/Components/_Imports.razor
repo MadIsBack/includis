@@ -1,11 +1,23 @@
-﻿@using System.Net.Http
+@using System.Net.Http
 @using System.Net.Http.Json
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Components.Routing
 @using Microsoft.AspNetCore.Components.Web
 @using static Microsoft.AspNetCore.Components.Web.RenderMode
 @using Microsoft.AspNetCore.Components.Web.Virtualization
 @using Microsoft.JSInterop
+@using Includis.Application
+@using Includis.Calendar
+@using Includis.Core.Domain
+@using Includis.Core.Security
+@using Includis.Core.Time
+@using Includis.Kpi
 @using Includis.Web
 @using Includis.Web.Components
 @using Includis.Web.Components.Layout
+@using Includis.Web.Components.Shared
+@using Includis.Web.Localization
+@using Includis.Web.Setup

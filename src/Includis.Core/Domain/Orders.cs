@@ -26,14 +26,54 @@ public sealed record ProductionOrder(
     Guid MachineId,
     long TargetQuantity,
     TimeSpan TargetCycle,
-    int Multiplier)
+    int Multiplier) : IEntity
 {
     public Guid? ToolId { get; init; }
 
     public OrderSource Source { get; init; } = OrderSource.Manual;
 
     public OrderStatus Status { get; init; } = OrderStatus.Created;
+
+    /// <summary>Arbeitsgang bzw. Position aus dem ERP.</summary>
+    public string? Operation { get; init; }
+
+    public DateTimeOffset? DueDate { get; init; }
+
+    /// <summary>Gemeldete Gutmenge (manuell oder aus dem ERP).</summary>
+    public long? ReportedGood { get; init; }
+
+    /// <summary>In die Produktion übernommene Anfahrteile.</summary>
+    public long TransferredSetupParts { get; init; }
 }
+
+/// <summary>Statuswechsel eines Auftrags am Terminal (Rüsten, Starten, Unterbrechen, Beenden).</summary>
+public sealed record OrderEvent(
+    Guid Id,
+    Guid OrderId,
+    Guid MachineId,
+    DateTimeOffset Timestamp,
+    OrderStatus Status,
+    Guid? UserId,
+    Guid? ReasonId) : IEntity;
+
+/// <summary>Gebuchte Ausschussmenge.</summary>
+public sealed record ScrapBooking(
+    Guid Id,
+    Guid OrderId,
+    Guid MachineId,
+    DateTimeOffset Timestamp,
+    long Quantity,
+    Guid? ReasonId,
+    Guid? UserId) : IEntity;
+
+/// <summary>Stillstandsgrund, den ein Werker einem erkannten Stillstand zugeordnet hat.</summary>
+public sealed record DowntimeAssignment(
+    Guid Id,
+    Guid MachineId,
+    DateTimeOffset Start,
+    DateTimeOffset End,
+    Guid ReasonId,
+    Guid? UserId) : IEntity;
 
 /// <summary>
 /// Erlaubte Statuswechsel am Werkstatt-Terminal: Rüsten, Starten, Unterbrechen, Beenden.

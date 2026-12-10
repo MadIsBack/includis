@@ -1,0 +1,32 @@
+@page "/anmelden"
+
+<PageTitle>Anmelden – INCLUDIS 10.1</PageTitle>
+
+<div class="mx-auto mt-5" style="max-width: 24rem">
+    <h1 class="h3 mb-3">INCLUDIS 10.1</h1>
+    @if (Fehler is not null)
+    {
+        <div class="alert alert-danger">Anmeldung fehlgeschlagen. Bitte Benutzername und Kennwort prüfen.</div>
+    }
+    <form method="post" action="konto/anmelden">
+        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+        <div class="mb-3">
+            <label class="form-label" for="login">Benutzername</label>
+            <input class="form-control" id="login" name="login" autocomplete="username" autofocus />
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="password">Kennwort</label>
+            <input class="form-control" id="password" name="password" type="password" autocomplete="current-password" />
+        </div>
+        <button class="btn btn-primary w-100" type="submit">Anmelden</button>
+    </form>
+    <p class="mt-3 text-muted small">Werker melden sich am <a href="werkstatt">Werkstatt-Terminal</a> mit dem Ausweis an.</p>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "fehler")]
+    public string? Fehler { get; set; }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+}

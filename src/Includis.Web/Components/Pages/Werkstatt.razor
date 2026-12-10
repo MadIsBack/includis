@@ -1,45 +1,356 @@
 @page "/werkstatt"
 @rendermode InteractiveServer
-@using Includis.Core.Domain
+@inject IncludisData Data
+@inject OrderService Orders
+@inject DowntimeService Downtimes
+@inject MachineStatusService StatusService
+@inject AccessService Access
+@inject KpiService Kpis
+@inject Texts Texts
 
-<PageTitle>Werkstatt – INCLUDIS 10.1</PageTitle>
+<PageTitle>@T("terminal.title") – INCLUDIS 10.1</PageTitle>
 
-<h1>Werkstatt-Terminal</h1>
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">@T("terminal.title")</h1>
+    <select class="form-select w-auto" @bind="language" aria-label="@T("terminal.language")">
+        @foreach (var (lang, langName) in Texts.Languages)
+        {
+            <option value="@lang">@langName</option>
+        }
+    </select>
+</div>
 
-<p class="text-muted">Entwurf: Bedienablauf ohne Datenbank. Statuswechsel folgen den erlaubten Übergängen.</p>
+@if (message is not null)
+{
+    <div class="alert alert-@(messageIsError ? "danger" : "success") py-2">@message</div>
+}
 
-<div class="card p-3" style="max-width: 32rem">
-    <div class="mb-2"><strong>Maschine</strong> M01 · <strong>Auftrag</strong> 4711</div>
-    <div class="mb-3">Status: <span class="badge text-bg-secondary fs-6">@StatusText(status)</span></div>
+<div class="row g-3">
+    <div class="col-12 col-lg-4">
+        <div class="card p-3">
+            <label class="form-label">@T("terminal.machine")</label>
+            <select class="form-select form-select-lg" @bind="MachineId" @bind:after="Refresh">
+                <option value="@Guid.Empty">@T("terminal.chooseMachine")</option>
+                @foreach (var m in Data.Machines.All().OrderBy(m => m.Number))
+                {
+                    <option value="@m.Id">@m.Number · @m.Name</option>
+                }
+            </select>
 
-    <div class="d-flex flex-wrap gap-2">
-        <button class="btn btn-lg btn-outline-primary" disabled="@(!Can(OrderStatus.Setup))" @onclick="() => Go(OrderStatus.Setup)">Rüsten</button>
-        <button class="btn btn-lg btn-success" disabled="@(!Can(OrderStatus.Production))" @onclick="() => Go(OrderStatus.Production)">Starten</button>
-        <button class="btn btn-lg btn-warning" disabled="@(!Can(OrderStatus.Interrupted))" @onclick="() => Go(OrderStatus.Interrupted)">Unterbrechen</button>
-        <button class="btn btn-lg btn-danger" disabled="@(!Can(OrderStatus.Finished))" @onclick="() => Go(OrderStatus.Finished)">Beenden</button>
+            <hr />
+            @if (user is null)
+            {
+                <label class="form-label">@T("terminal.badge")</label>
+                <input class="form-control form-control-lg" type="password" @bind="badge" @bind:event="oninput" @onkeydown="BadgeKey" autocomplete="off" />
+                <button class="btn btn-primary btn-lg mt-2 w-100" @onclick="LoginBadge">@T("terminal.login")</button>
+            }
+            else
+            {
+                <div class="d-flex justify-content-between align-items-center">
+                    <strong>@user.DisplayName</strong>
+                    <button class="btn btn-outline-secondary" @onclick="Logout">@T("terminal.logout")</button>
+                </div>
+            }
+        </div>
+
+        @if (status is not null)
+        {
+            <div class="card p-3 mt-3">
+                <div class="d-flex justify-content-between">
+                    <span class="badge fs-6 text-bg-@(status.IsRunning ? "success" : "danger")">@(status.IsRunning ? T("terminal.running") : T("terminal.stopped"))</span>
+                    @if (status.CurrentShift is { } k)
+                    {
+                        <span class="badge fs-6 text-bg-@Fmt.Traffic(k.Oee)">@T("terminal.oeeShift") @Fmt.Percent(k.Oee)</span>
+                    }
+                </div>
+                @if (status.LastCycleSeconds is { } c)
+                {
+                    <div class="mt-2 @(status.LastCycleWithinTolerance == false ? "text-danger fw-bold" : string.Empty)">@T("terminal.lastCycle"): @c.ToString("0.0") s</div>
+                }
+                @if (status.Tool is { } t)
+                {
+                    <div class="mt-1 @(t.Exceeded ? "text-danger fw-bold" : t.Warning ? "text-warning fw-bold" : string.Empty)">
+                        @T("terminal.tool") @t.Tool.Number: @Fmt.Number(t.Strokes)@(t.Life is { } l ? $" / {Fmt.Number(l)}" : string.Empty)
+                        @(t.Exceeded ? T("terminal.toolExceeded") : t.Warning ? T("terminal.toolWarning") : string.Empty)
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="col-12 col-lg-8">
+        @if (MachineId != Guid.Empty)
+        {
+            <div class="card p-3">
+                @if (active is { } o)
+                {
+                    var k = orderKpi;
+                    <h2 class="h4">@T("terminal.order") @o.Number @(o.Operation is { } op ? $"/ {op}" : string.Empty)</h2>
+                    <div class="mb-2">@T("terminal.article") @Data.Articles.Get(o.ArticleId)?.Number · @T("terminal.status"): <strong>@T($"status.{o.Status}")</strong></div>
+                    @if (k is not null)
+                    {
+                        <div class="mb-3">@T("terminal.target") @Fmt.Number(o.TargetQuantity) · @T("terminal.produced") @Fmt.Number(k.Quantities.Produced) · @T("terminal.good") @Fmt.Number(k.Quantities.Good) · @T("terminal.scrap") @Fmt.Number(k.Quantities.Scrap)</div>
+                    }
+
+                    <div class="d-flex flex-wrap gap-2 mb-3">
+                        <button class="btn btn-lg btn-outline-primary" disabled="@(!Can(o, OrderStatus.Setup))" @onclick="() => Go(o, OrderStatus.Setup, null)">@T("action.setup")</button>
+                        <button class="btn btn-lg btn-success" disabled="@(!Can(o, OrderStatus.Production))" @onclick="() => Go(o, OrderStatus.Production, null)">@T("action.start")</button>
+                        <button class="btn btn-lg btn-warning" disabled="@(!Can(o, OrderStatus.Interrupted))" @onclick="() => choosingInterrupt = true">@T("action.interrupt")</button>
+                        <button class="btn btn-lg btn-danger" disabled="@(!Can(o, OrderStatus.Finished))" @onclick="() => Go(o, OrderStatus.Finished, null)">@T("action.finish")</button>
+                    </div>
+
+                    @if (choosingInterrupt)
+                    {
+                        <div class="border rounded p-2 mb-3">
+                            <div class="mb-2">@T("terminal.reason")</div>
+                            <div class="d-flex flex-wrap gap-2">
+                                @foreach (var r in SelectableReasons)
+                                {
+                                    <button class="btn btn-outline-dark" @onclick="() => Go(o, OrderStatus.Interrupted, r.Id)">@r.Name</button>
+                                }
+                                <button class="btn btn-link" @onclick="() => choosingInterrupt = false">@T("terminal.cancel")</button>
+                            </div>
+                        </div>
+                    }
+
+                    <div class="row g-2">
+                        <div class="col-12 col-md-6">
+                            <div class="border rounded p-2 h-100">
+                                <div class="mb-1">@T("terminal.bookScrap")</div>
+                                <div class="input-group">
+                                    <input class="form-control" type="number" min="1" @bind="scrapQuantity" placeholder="@T("terminal.quantity")" />
+                                    <select class="form-select" @bind="scrapReasonId">
+                                        @foreach (var r in Data.ScrapReasons.All().OrderBy(r => r.Name))
+                                        {
+                                            <option value="@r.Id">@r.Name</option>
+                                        }
+                                    </select>
+                                    <button class="btn btn-outline-danger" @onclick="() => BookScrap(o)">OK</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <div class="border rounded p-2 h-100">
+                                <div class="mb-1">@T("terminal.reportGood") / @T("terminal.setupParts")</div>
+                                <div class="input-group mb-1">
+                                    <input class="form-control" type="number" min="0" @bind="goodQuantity" />
+                                    <button class="btn btn-outline-success" @onclick="() => ReportGood(o)">@T("terminal.good")</button>
+                                </div>
+                                <div class="input-group">
+                                    <input class="form-control" type="number" min="0" @bind="setupParts" />
+                                    <button class="btn btn-outline-secondary" @onclick="() => TransferSetup(o)">@T("terminal.setupParts")</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <h2 class="h5">@T("terminal.noOrder")</h2>
+                    <div class="mb-2">@T("terminal.openOrders")</div>
+                    <div class="list-group">
+                        @foreach (var ord in openOrders)
+                        {
+                            <div class="list-group-item d-flex justify-content-between align-items-center">
+                                <span><strong>@ord.Number</strong> @(ord.Operation is { } op ? $"/ {op}" : string.Empty) · @Data.Articles.Get(ord.ArticleId)?.Number · @Fmt.Number(ord.TargetQuantity)</span>
+                                <span class="d-flex gap-2">
+                                    <button class="btn btn-outline-primary" disabled="@(!Can(ord, OrderStatus.Setup))" @onclick="() => Go(ord, OrderStatus.Setup, null)">@T("action.setup")</button>
+                                    <button class="btn btn-success" disabled="@(!Can(ord, OrderStatus.Production))" @onclick="() => Go(ord, OrderStatus.Production, null)">@T("action.start")</button>
+                                </span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (openStops.Count > 0)
+            {
+                <div class="card p-3 mt-3 border-warning">
+                    <h2 class="h5">@T("terminal.openStops")</h2>
+                    @foreach (var stop in openStops)
+                    {
+                        <div class="border-top py-2">
+                            <div class="mb-1">@Fmt.Local(stop.Interval.Start) – @Fmt.Local(stop.Interval.End) · @Fmt.Minutes(stop.Interval.Duration)</div>
+                            <div class="d-flex flex-wrap gap-2">
+                                @foreach (var r in SelectableReasons)
+                                {
+                                    <button class="btn btn-sm btn-outline-dark" disabled="@(user is null)" @onclick="() => AssignStop(stop, r.Id)">@r.Name</button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        }
     </div>
 </div>
 
 @code {
-    private OrderStatus status = OrderStatus.Created;
+    private string language = "de";
+    private Guid MachineId { get; set; }
+    private string badge = string.Empty;
+    private User? user;
+    private MachineStatus? status;
+    private ProductionOrder? active;
+    private OrderKpi? orderKpi;
+    private IReadOnlyList<ProductionOrder> openOrders = [];
+    private IReadOnlyList<StopInfo> openStops = [];
+    private bool choosingInterrupt;
+    private long scrapQuantity;
+    private Guid scrapReasonId;
+    private long goodQuantity;
+    private long setupParts;
+    private string? message;
+    private bool messageIsError;
 
-    private bool Can(OrderStatus target) => OrderTransitions.IsAllowed(status, target);
+    [SupplyParameterFromQuery(Name = "maschine")]
+    public string? MachineNumber { get; set; }
 
-    private void Go(OrderStatus target)
+    private string T(string key) => Texts.Get(language, key);
+
+    private IEnumerable<DowntimeReason> SelectableReasons =>
+        Data.DowntimeReasons.All().Where(r => !r.IsUnbookedDefault && !r.IsSetup).OrderBy(r => r.Category).ThenBy(r => r.Name);
+
+    protected override void OnInitialized()
     {
-        if (Can(target))
+        if (MachineNumber is not null && Data.MachineByNumber(MachineNumber) is { } m)
         {
-            status = target;
+            MachineId = m.Id;
+        }
+
+        scrapReasonId = Data.ScrapReasons.All().OrderBy(r => r.Name).Select(r => r.Id).FirstOrDefault();
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        choosingInterrupt = false;
+        if (MachineId == Guid.Empty || Data.Machines.Get(MachineId) is null)
+        {
+            status = null;
+            active = null;
+            return;
+        }
+
+        status = StatusService.Status(MachineId);
+        active = Orders.ActiveOrder(MachineId);
+        orderKpi = active is null ? null : SafeOrderKpi(active.Id);
+        openOrders = Orders.OpenOrders(MachineId);
+        openStops = Downtimes.OpenStops(MachineId, TimeSpan.FromHours(12));
+        goodQuantity = active?.ReportedGood ?? 0;
+        setupParts = active?.TransferredSetupParts ?? 0;
+    }
+
+    private OrderKpi? SafeOrderKpi(Guid orderId)
+    {
+        try
+        {
+            return Kpis.ForOrder(orderId);
+        }
+        catch (IncludisException)
+        {
+            return null;
         }
     }
 
-    private static string StatusText(OrderStatus s) => s switch
+    private void BadgeKey(KeyboardEventArgs e)
     {
-        OrderStatus.Created => "Angelegt",
-        OrderStatus.Setup => "Rüsten",
-        OrderStatus.Production => "Produktion",
-        OrderStatus.Interrupted => "Unterbrochen",
-        OrderStatus.Finished => "Beendet",
-        _ => s.ToString(),
+        if (e.Key == "Enter")
+        {
+            LoginBadge();
+        }
+    }
+
+    private void LoginBadge()
+    {
+        user = Access.ByRfid(badge);
+        badge = string.Empty;
+        Show(user is null ? T("terminal.unknownBadge") : null, user is null);
+        if (user is not null)
+        {
+            language = user.Language;
+        }
+    }
+
+    private void Logout()
+    {
+        user = null;
+        message = null;
+    }
+
+    private static string ActivityFor(OrderStatus target) => target switch
+    {
+        OrderStatus.Setup => Activities.OrderSetup,
+        OrderStatus.Production => Activities.OrderStart,
+        OrderStatus.Interrupted => Activities.OrderInterrupt,
+        _ => Activities.OrderFinish,
     };
+
+    private bool Can(ProductionOrder order, OrderStatus target) =>
+        user is not null && OrderTransitions.IsAllowed(order.Status, target) && Access.Can(user.Id, ActivityFor(target), order.PlantId);
+
+    private void Go(ProductionOrder order, OrderStatus target, Guid? reasonId) => Do(() =>
+    {
+        if (!Can(order, target))
+        {
+            throw new IncludisException(T("terminal.noRight"));
+        }
+
+        Orders.Transition(order.Id, target, user!.Id, reasonId);
+    });
+
+    private void BookScrap(ProductionOrder order) => Do(() =>
+    {
+        RequireActivity(Activities.ScrapBook, order.PlantId);
+        Orders.BookScrap(order.Id, scrapQuantity, scrapReasonId == Guid.Empty ? null : scrapReasonId, user!.Id);
+        scrapQuantity = 0;
+    });
+
+    private void ReportGood(ProductionOrder order) => Do(() =>
+    {
+        RequireActivity(Activities.ScrapBook, order.PlantId);
+        Orders.ReportGood(order.Id, goodQuantity);
+    });
+
+    private void TransferSetup(ProductionOrder order) => Do(() =>
+    {
+        RequireActivity(Activities.ScrapBook, order.PlantId);
+        Orders.TransferSetupParts(order.Id, setupParts);
+    });
+
+    private void AssignStop(StopInfo stop, Guid reasonId) => Do(() =>
+    {
+        var plantId = Data.Machines.Get(MachineId)!.PlantId;
+        RequireActivity(Activities.DowntimeBook, plantId);
+        Downtimes.Assign(MachineId, stop.Interval, reasonId, user!.Id);
+    });
+
+    private void RequireActivity(string activity, Guid plantId)
+    {
+        if (user is null || !Access.Can(user.Id, activity, plantId))
+        {
+            throw new IncludisException(T("terminal.noRight"));
+        }
+    }
+
+    private void Do(Action action)
+    {
+        try
+        {
+            action();
+            Show(T("terminal.saved"), false);
+        }
+        catch (IncludisException ex)
+        {
+            Show(ex.Message, true);
+        }
+
+        Refresh();
+    }
+
+    private void Show(string? text, bool isError)
+    {
+        message = text;
+        messageIsError = isError;
+    }
 }
