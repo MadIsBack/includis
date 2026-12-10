@@ -29,7 +29,7 @@ public sealed record MachineKpiResult(
     TimeSpan PlannedDowntime,
     TimeSpan TargetRunTime,
     TimeSpan ActualRunTime,
-    TimeSpan ActualRunTimeInPlan,
+    TimeSpan RunTimeOutsideCalendar,
     TimeSpan UnbookedDowntime,
     TimeSpan OrderShortage,
     TimeSpan TheoreticalRunTime,
@@ -55,16 +55,20 @@ public sealed record MachineKpiResult(
 /// <item>Auslastung = (Plankapazität − Auftragsmangel) / Plankapazität</item>
 /// </list>
 /// Stillstände senken nie die Leistung, nur die Verfügbarkeit. Ungebuchte Stillstände
-/// senken immer die Verfügbarkeit.
+/// senken immer die Verfügbarkeit. Laufzeit außerhalb der Schichtzeit erweitert die Plankapazität.
 /// </summary>
 public static class KpiCalculator
 {
     public static MachineKpiResult Calculate(MachineKpiInput input)
     {
         var period = input.Period;
-        var plan = IntervalSet.Intersect(input.PlannedIntervals, period);
+        var calendarPlan = IntervalSet.Intersect(input.PlannedIntervals, period);
         var running = IntervalSet.Intersect(input.RunningIntervals, period);
-        var runningInPlan = IntervalSet.Intersect(running, plan);
+
+        // Läuft die Maschine außerhalb der Schichtzeit, erweitert diese Laufzeit die Plankapazität.
+        var runningOutsideCalendar = IntervalSet.Subtract(running, calendarPlan);
+        var plan = IntervalSet.Normalize(calendarPlan.Concat(runningOutsideCalendar));
+        var runningInPlan = running;
 
         // Stillstand ist nur, wo die Maschine nicht läuft.
         var stoppedInPlan = IntervalSet.Subtract(plan, running);
@@ -88,6 +92,7 @@ public static class KpiCalculator
         var targetRunTime = plannedCapacity - plannedDowntimeDuration;
         var actualRunTime = IntervalSet.TotalDuration(running);
         var actualRunTimeInPlan = IntervalSet.TotalDuration(runningInPlan);
+        var outsideCalendar = IntervalSet.TotalDuration(runningOutsideCalendar);
         var orderShortageDuration = IntervalSet.TotalDuration(orderShortage);
 
         long produced = 0, scrap = 0, good = 0;
@@ -117,7 +122,7 @@ public static class KpiCalculator
             plannedDowntimeDuration,
             targetRunTime,
             actualRunTime,
-            actualRunTimeInPlan,
+            outsideCalendar,
             IntervalSet.TotalDuration(unbooked),
             orderShortageDuration,
             theoretical,

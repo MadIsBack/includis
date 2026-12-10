@@ -23,8 +23,14 @@ public sealed record OrderQuantities(long Strokes, int Multiplier, TimeSpan Targ
     /// <summary>Manuell gebuchte Ausschussmenge.</summary>
     public long BookedScrap { get; init; }
 
-    /// <summary>Takte, die im Zustand „Rüsten“ gezählt wurden.</summary>
+    /// <summary>Takte, die im Zustand „Rüsten“ gezählt wurden (Anfahren, Materialverbrauch).</summary>
     public long SetupStrokes { get; init; }
+
+    /// <summary>
+    /// Teile aus dem Anfahren, die sich als gut erwiesen haben und in die Produktion übernommen werden.
+    /// Sie zählen dann zu Produziert und Gut und nicht mehr zum Anfahrausschuss.
+    /// </summary>
+    public long TransferredSetupParts { get; init; }
 
     /// <summary>
     /// Umlauf(bestand): produzierte Menge, die noch nicht als Gut oder Ausschuss verbucht ist.
@@ -50,12 +56,21 @@ public static class QuantityCalculator
     /// Ausschuss je nach <see cref="ScrapMode"/>.
     /// Gut = gemeldete Gutmenge bzw. (ohne Meldung) Produziert − Ausschuss − Umlauf.
     /// Umlauf = Produziert − Gut − Ausschuss bei gemeldeter Gutmenge, sonst der übergebene Umlauf.
-    /// Anfahrausschuss = im Zustand Rüsten gezählte Stückzahl (getrennt ausgewiesen).
+    /// Anfahrausschuss = im Zustand Rüsten gezählte Stückzahl; Materialverbrauch, getrennt ausgewiesen.
+    /// Übernommene Anfahrteile zählen zu Produziert und Gut und mindern den Anfahrausschuss.
     /// Restmenge = Soll − Gut. Ausschussquote = Ausschuss / Produziert.
     /// </summary>
     public static QuantityResult Calculate(OrderQuantities q, ScrapMode mode)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(q.Multiplier, 1);
+
+        var setupParts = q.SetupStrokes * q.Multiplier;
+        if (q.TransferredSetupParts < 0 || q.TransferredSetupParts > setupParts)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(q),
+                "Es können nur so viele Anfahrteile übernommen werden, wie im Rüsten gezählt wurden.");
+        }
 
         var produced = q.Strokes * q.Multiplier;
         var scrap = mode switch
@@ -77,7 +92,10 @@ public static class QuantityCalculator
             good = Math.Max(0, produced - scrap - wip);
         }
 
-        var startupScrap = q.SetupStrokes * q.Multiplier;
+        // Übernommene Anfahrteile: gut produziert, kein Anfahrausschuss mehr.
+        produced += q.TransferredSetupParts;
+        good += q.TransferredSetupParts;
+        var startupScrap = setupParts - q.TransferredSetupParts;
         var remaining = Math.Max(0, q.TargetQuantity - good);
         double? scrapRate = produced > 0 ? (double)scrap / produced : null;
 

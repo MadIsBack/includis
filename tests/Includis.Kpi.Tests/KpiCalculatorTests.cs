@@ -111,13 +111,27 @@ public class KpiCalculatorTests
     }
 
     [Fact]
-    public void Ohne_Plankapazitaet_keine_effektive_Verfuegbarkeit()
+    public void Ohne_Plankapazitaet_und_ohne_Laufzeit_keine_effektive_Verfuegbarkeit()
     {
-        var input = new MachineKpiInput(Hours(6, 14), [], [Hours(6, 8)], [], Reasons, []);
+        var input = new MachineKpiInput(Hours(6, 14), [], [], [], Reasons, []);
         var result = KpiCalculator.Calculate(input);
 
         Assert.Null(result.EffectiveAvailability);
-        Assert.Equal(0.25, result.MachineAvailability!.Value, 6);
+        Assert.Equal(0.0, result.MachineAvailability!.Value, 6);
         Assert.Null(result.Oee);
+    }
+
+    [Fact]
+    public void Laufzeit_ausserhalb_der_Schicht_erweitert_die_Plankapazitaet()
+    {
+        // Schicht 6–14, die Maschine läuft 12–16 (2 h Überstunde ohne Kalendereintrag).
+        var input = new MachineKpiInput(Hours(6, 18), [Hours(6, 14)], [Hours(6, 10), Hours(12, 16)], [], Reasons, []);
+        var result = KpiCalculator.Calculate(input);
+
+        Assert.Equal(TimeSpan.FromHours(10), result.PlannedCapacity);
+        Assert.Equal(TimeSpan.FromHours(2), result.RunTimeOutsideCalendar);
+        Assert.Equal(TimeSpan.FromHours(8), result.ActualRunTime);
+        Assert.Equal(0.8, result.EffectiveAvailability!.Value, 6);
+        Assert.Equal(TimeSpan.FromHours(2), result.UnbookedDowntime);
     }
 }

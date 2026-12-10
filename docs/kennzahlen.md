@@ -52,7 +52,7 @@ Voraussetzung: Ein Stillstandsgrund mit der Kennung „Auftragsmangel“ ist ang
 | Multiplikator (Kavität) | Teile je Produktionszyklus. Zählerstand der Steuerung × Multiplikator = Stückzahl. |
 | Produziert | Über die Steuerung erfasste Menge (Σ Takte × Auftragsmultiplikator). |
 | Ausschuss | Manuell gebuchte Ausschussmenge – oder berechnet als Produziert − gemeldete Gutmenge (je nach Systemeinstellung). |
-| Anfahrausschuss | Stückzahl, die im Zustand „Rüsten“ gezählt wurde. |
+| Anfahrausschuss | Stückzahl, die im Zustand „Rüsten“ gezählt wurde. Gilt als Materialverbrauch und gehört nicht zur Produktion. Gute Anfahrteile können in die Produktion übernommen werden; sie zählen dann zu Produziert und Gut. |
 | Gut | Gemeldete Gutmenge (automatisch, manuell oder aus dem ERP) bzw. Produziert − Ausschuss − Umlauf. |
 | Umlauf(bestand) | Produzierte Menge, die noch nicht als Gut oder Ausschuss verbucht ist. |
 | Restmenge | Soll − Gut bzw. noch zu produzierende Menge. |
@@ -83,7 +83,6 @@ Standard (je Kunde anpassbar): Ein Produktionstag dauert von 06:00 bis 06:00 Uhr
 | Schicht 2 (Spät) | 14:00 – 22:00 |
 | Schicht 3 (Nacht) | 22:00 – 06:00 (Folgetag) |
 
-## Offene Punkte der Umsetzung
+## Laufzeit außerhalb der Schichtzeit
 
-- Anfahrausschuss wird getrennt ausgewiesen und nicht in „Produziert“ gezählt. Bitte bestätigen.
-- Leistung bezieht sich auf die gesamte Ist-Laufzeit im Betrachtungszeitraum, die effektive Verfügbarkeit nur auf die Laufzeit innerhalb der Plankapazität.
+Läuft die Maschine außerhalb der Schichtzeit (z. B. Überstunde ohne Kalendereintrag), erweitert diese Laufzeit automatisch die Plankapazität. Sie zählt damit in Verfügbarkeit, Leistung und Auslastung mit.

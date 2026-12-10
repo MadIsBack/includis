@@ -54,6 +54,27 @@ public class QuantityAndCycleTests
             ScrapMode.Booked);
 
         Assert.Equal(20, q.StartupScrap);
+        Assert.Equal(2000, q.Produced);
+    }
+
+    [Fact]
+    public void Gute_Anfahrteile_in_die_Produktion_uebernehmen()
+    {
+        var q = QuantityCalculator.Calculate(
+            new OrderQuantities(500, 4, TimeSpan.FromSeconds(10), 3000) { SetupStrokes = 5, TransferredSetupParts = 12, BookedScrap = 50 },
+            ScrapMode.Booked);
+
+        Assert.Equal(8, q.StartupScrap);
+        Assert.Equal(2012, q.Produced);
+        Assert.Equal(1962, q.Good);
+    }
+
+    [Fact]
+    public void Mehr_Anfahrteile_uebernehmen_als_gezaehlt_ist_ein_Fehler()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => QuantityCalculator.Calculate(
+            new OrderQuantities(500, 4, TimeSpan.FromSeconds(10), 3000) { SetupStrokes = 5, TransferredSetupParts = 21 },
+            ScrapMode.Booked));
     }
 
     [Fact]
