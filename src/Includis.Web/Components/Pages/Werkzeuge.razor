@@ -5,9 +5,9 @@
 
 <PageTitle>Werkzeuge – INCLUDIS 10.1</PageTitle>
 
-<h1>Werkzeugstandzeiten</h1>
-<p class="text-muted">Hübe seit dem letzten Werkzeugwechsel. Gezählt wird jeder Hub an der Maschine, auf der ein Auftrag mit diesem Werkzeug aktiv ist.</p>
+<PageHeader Title="Werkzeuge" Description="Hübe seit dem letzten Werkzeugwechsel. Gezählt wird jeder Hub an der Maschine, auf der ein Auftrag mit diesem Werkzeug aktiv ist." />
 
+<section class="surface p-0"><div class="table-wrap">
 <table class="table table-sm align-middle">
     <thead><tr><th>Werkzeug</th><th>Name</th><th class="text-end">Hübe</th><th class="text-end">Standmenge</th><th style="width: 30%">Anteil</th><th></th></tr></thead>
     <tbody>
@@ -36,6 +36,7 @@
         }
     </tbody>
 </table>
+</div></section>
 
 @code {
     [CascadingParameter]

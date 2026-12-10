@@ -5,8 +5,7 @@
 
 <PageTitle>Kalender – INCLUDIS 10.1</PageTitle>
 
-<h1>Kalender</h1>
-<p class="text-muted">Schichtmodelle bestimmen die Plankapazität. Jedes Werk hat einen Kalender; Maschinen können einen eigenen bekommen. Änderungen wirken auf alle Kennzahlen, auch rückwirkend.</p>
+<PageHeader Title="Kalender" Description="Schichtmodelle bestimmen die Plankapazität. Jedes Werk hat einen Kalender, Maschinen können einen eigenen bekommen. Änderungen wirken auf alle Kennzahlen, auch rückwirkend." />
 
 @if (message is not null)
 {
@@ -25,7 +24,7 @@
 
 @if (calendar is not null)
 {
-    <div class="card p-3">
+    <div class="surface">
         <div class="row g-2 mb-3">
             <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" @bind="name" /></div>
             <div class="col-md-3"><label class="form-label">Werk</label>

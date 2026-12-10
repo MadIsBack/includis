@@ -5,6 +5,11 @@ using Includis.Kpi;
 
 namespace Includis.Application;
 
+internal static class Culture
+{
+    public static readonly System.Globalization.CultureInfo De = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+}
+
 /// <summary>Aufgaben (BDA-Jobs): anlegen, ohne Dubletten; erledigen.</summary>
 public sealed class TaskService(IncludisData data, TimeProvider time)
 {
@@ -74,8 +79,8 @@ public sealed class MonitoringService(IncludisData data, TaskService tasks, Aler
         }
 
         var (task, created) = tasks.Create(machine.Id, TaskKind.ProcessLimit,
-            $"{machine.Number}: {channel.Name} außerhalb der Toleranz ({s.Value:0.##} {channel.Unit})",
-            $"Grenzen {channel.Min?.ToString("0.##") ?? "–"} bis {channel.Max?.ToString("0.##") ?? "–"} {channel.Unit}, gemessen {TimeZoneInfo.ConvertTime(s.Timestamp, data.TimeZoneOf(machine)):dd.MM.yyyy HH:mm:ss}",
+            $"{machine.Number}: {channel.Name} außerhalb der Toleranz ({s.Value.ToString("0.##", Culture.De)} {channel.Unit})",
+            $"Grenzen {channel.Min?.ToString("0.##", Culture.De) ?? "–"} bis {channel.Max?.ToString("0.##", Culture.De) ?? "–"} {channel.Unit}, gemessen {TimeZoneInfo.ConvertTime(s.Timestamp, data.TimeZoneOf(machine)):dd.MM.yyyy HH:mm:ss}",
             $"process-{channel.Id}");
         if (created)
         {
@@ -144,7 +149,7 @@ public sealed class MaintenanceService(IncludisData data, TaskService tasks, Ale
         foreach (var s in All().Where(s => s.Due))
         {
             var (task, created) = tasks.Create(s.Machine.Id, TaskKind.Maintenance, $"{s.Machine.Number}: Wartung fällig – {s.Plan.Name}",
-                $"Intervall {s.Plan.Interval:0.##} {Unit(s.Plan.Basis)}, erreicht {s.Used:0.##} {Unit(s.Plan.Basis)}.",
+                $"Intervall {s.Plan.Interval.ToString("0.##", Culture.De)} {Unit(s.Plan.Basis)}, erreicht {s.Used.ToString("0.#", Culture.De)} {Unit(s.Plan.Basis)}.",
                 $"maintenance-{s.Plan.Id}-{s.Plan.LastDoneAt.UtcTicks}");
             if (created)
             {

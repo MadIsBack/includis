@@ -1,0 +1,25 @@
+@* Kennzahlkachel: Wert groß, Ziel und Veränderung zum Vorzeitraum darunter. *@
+<div class="kpi @(Primary ? "primary" : string.Empty) @(Target is { } t && Value < t * 0.8 ? "is-warning" : string.Empty)">
+    <div class="label">@Label</div>
+    <div class="value">@(Value is { } v ? Fmt.Dec(v * 100, "0.0") : "–")<small> %</small></div>
+    <div class="delta">
+        @if (Value is { } cur && Previous is { } prev)
+        {
+            var d = (cur - prev) * 100;
+            <span class="@(d >= 0.05 ? "up" : d <= -0.05 ? "down" : string.Empty)">@(d >= 0 ? "▲" : "▼") @Fmt.Dec(Math.Abs(d), "0.0") Pp</span>
+            <span> zum Vorzeitraum</span>
+        }
+        @if (Target is { } target)
+        {
+            <span> · Ziel @Fmt.Dec(target * 100, "0") %</span>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = string.Empty;
+    [Parameter] public double? Value { get; set; }
+    [Parameter] public double? Previous { get; set; }
+    [Parameter] public double? Target { get; set; }
+    [Parameter] public bool Primary { get; set; }
+}

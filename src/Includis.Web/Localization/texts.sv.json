@@ -59,5 +59,7 @@
   "terminal.print": "Skriv ut",
   "terminal.printed": "Etiketter skickade",
   "terminal.tasks": "Öppna uppgifter",
-  "terminal.taskDone": "Klar"
+  "terminal.taskDone": "Klar",
+  "terminal.quantities": "Boka antal",
+  "terminal.book": "Boka"
 }

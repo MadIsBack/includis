@@ -7,11 +7,10 @@
 
 <PageTitle>Energie – INCLUDIS 10.1</PageTitle>
 
-<h1>Energiemanagement</h1>
-<p class="text-muted">Verbrauch aus Zählerständen (Messkanäle der Art Energiezähler). „Im Stillstand“ ist Verbrauch, während die Maschine nicht läuft; er zeigt Einsparpotenzial.</p>
+<PageHeader Title="Energie" Description="Verbrauch aus Zählerständen. „Im Stillstand“ ist Verbrauch, während die Maschine nicht läuft, und zeigt Einsparpotenzial." />
 
-<div class="row g-2 align-items-end mb-3">
-    <div class="col-md-3">
+<div class="toolbar">
+    <div class="field">
         <label class="form-label">Maschine oder Gruppe</label>
         <select class="form-select" @bind="selection">
             <option value="*">Alle Maschinen</option>
@@ -19,8 +18,8 @@
             @foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Number">@m.Number · @m.Name</option> }
         </select>
     </div>
-    <div class="col-md-2"><label class="form-label">Tage</label><input class="form-control" type="number" min="1" max="366" @bind="days" /></div>
-    <div class="col-md-2">
+    <div class="field"><label class="form-label">Tage</label><input class="form-control" type="number" min="1" max="366" @bind="days" /></div>
+    <div class="field">
         <label class="form-label">Aufteilung</label>
         <select class="form-select" @bind="granularity">
             <option value="@Granularity.Day">Tag</option>
@@ -28,20 +27,21 @@
             <option value="@Granularity.Month">Monat</option>
         </select>
     </div>
-    <div class="col-md-2"><button class="btn btn-primary" @onclick="Calculate">Auswerten</button></div>
+    <div class="field"><button class="btn btn-primary" @onclick="Calculate">Auswerten</button></div>
 </div>
 
 @if (total is not null)
 {
-    <div class="d-flex flex-wrap gap-2 mb-3">
-        <span class="badge fs-6 text-bg-primary">Gesamt @Fmt.Dec(total.TotalKwh, "N1") kWh</span>
-        <span class="badge fs-6 text-bg-light">Produktion @Fmt.Dec(total.ProductiveKwh, "N1") kWh</span>
-        <span class="badge fs-6 text-bg-warning">Stillstand @Fmt.Dec(total.StandbyKwh, "N1") kWh (@Fmt.Percent(total.TotalKwh > 0 ? total.StandbyKwh / total.TotalKwh : null))</span>
-        <span class="badge fs-6 text-bg-light">@(total.KwhPerGoodPart is { } tk ? $"{tk * 1000:N1} Wh je Gutteil" : "– je Gutteil")</span>
+    <div class="kpis">
+        <div class="kpi primary"><div class="label">Verbrauch gesamt</div><div class="value">@Fmt.Dec(total.TotalKwh, "N0")<small> kWh</small></div></div>
+        <div class="kpi"><div class="label">In Produktion</div><div class="value">@Fmt.Dec(total.ProductiveKwh, "N0")<small> kWh</small></div></div>
+        <div class="kpi"><div class="label">Im Stillstand</div><div class="value">@Fmt.Dec(total.StandbyKwh, "N0")<small> kWh</small></div><div class="delta">@Fmt.Percent(total.TotalKwh > 0 ? total.StandbyKwh / total.TotalKwh : null) des Verbrauchs</div></div>
+        <div class="kpi"><div class="label">Je Gutteil</div><div class="value">@(total.KwhPerGoodPart is { } tk ? Fmt.Dec(tk * 1000, "N1") : "–")<small> Wh</small></div></div>
     </div>
 
+    <section class="surface p-0"><div class="table-wrap">
     <table class="table table-sm">
-        <thead><tr><th>Zeitraum</th><th class="text-end">Gesamt kWh</th><th class="text-end">Produktion kWh</th><th class="text-end">Stillstand kWh</th><th class="text-end">Gutteile</th><th class="text-end">Wh je Gutteil</th><th style="width: 25%"></th></tr></thead>
+        <thead><tr><th>Zeitraum</th><th class="text-end">Gesamt kWh</th><th class="text-end">Produktion kWh</th><th class="text-end">Stillstand kWh</th><th class="text-end">Gutteile</th><th class="text-end">Wh je Gutteil</th><th style="width: 25%"><span class="legend"><span><i style="background: var(--brand)"></i>Produktion</span><span><i style="background: #e9a700"></i>Stillstand</span></span></th></tr></thead>
         <tbody>
             @foreach (var r in rows)
             {
@@ -55,14 +55,15 @@
                     <td class="text-end">@(r.Result.KwhPerGoodPart is { } rk ? Fmt.Dec((rk * 1000), "N1") : "–")</td>
                     <td>
                         <div class="d-flex" style="height: 10px">
-                            <div class="bg-primary" style="width: @((int)(r.Result.ProductiveKwh / max * 100))%"></div>
-                            <div class="bg-warning" style="width: @((int)(r.Result.StandbyKwh / max * 100))%"></div>
+                            <div style="background: var(--brand); width: @((int)(r.Result.ProductiveKwh / max * 100))%"></div>
+                            <div style="background: #e9a700; width: @((int)(r.Result.StandbyKwh / max * 100))%"></div>
                         </div>
                     </td>
                 </tr>
             }
         </tbody>
     </table>
+    </div></section>
 }
 
 @code {

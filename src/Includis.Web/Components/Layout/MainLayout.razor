@@ -1,28 +1,35 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
+@inject NavigationManager Nav
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
-
-    <main>
-        <div class="top-row px-4">
-            <AuthorizeView>
-                <Authorized>
-                    <span class="me-3">@context.User.Identity?.Name</span>
+<div class="app">
+    <header class="app-header">
+        <a class="brand" href="">
+            <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="1" y="1" width="20" height="20" rx="4" fill="#fff"/><path d="M7 6v10M11 6v10M15 6v10" stroke="#0c3b5e" stroke-width="2.2" stroke-linecap="round"/></svg>
+            INCLUDIS <small>10.1</small>
+        </a>
+        <span class="spacer"></span>
+        <AuthorizeView>
+            <Authorized>
+                <span class="user">
+                    <span class="avatar" aria-hidden="true">@Initials(context.User.Identity?.Name)</span>
+                    <span>@context.User.Identity?.Name</span>
                     <form method="post" action="konto/abmelden" class="d-inline">
-                        <button class="btn btn-link p-0" type="submit">Abmelden</button>
+                        <button type="submit" title="Abmelden">Abmelden</button>
                     </form>
-                </Authorized>
-                <NotAuthorized>
-                    <a href="anmelden">Anmelden</a>
-                </NotAuthorized>
-            </AuthorizeView>
-        </div>
+                </span>
+            </Authorized>
+            <NotAuthorized>
+                <a href="anmelden">Anmelden</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </header>
 
-        <article class="content px-4">
-            @Body
-        </article>
+    <nav class="app-nav" aria-label="Hauptnavigation">
+        <NavMenu />
+    </nav>
+
+    <main class="app-main @(IsHmi ? "hmi" : string.Empty)">
+        @Body
     </main>
 </div>
 
@@ -31,3 +38,11 @@
     <a href="." class="reload">Neu laden</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    // Leitstand nach ISA-101 auf grauer Grundfläche.
+    private bool IsHmi => Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0] is "" or "leitstand";
+
+    private static string Initials(string? name) =>
+        string.Concat((name ?? "?").Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
+}

@@ -5,13 +5,14 @@
 
 <PageTitle>Benutzer – INCLUDIS 10.1</PageTitle>
 
-<h1>Benutzer und Rollen</h1>
+<PageHeader Title="Benutzer und Rollen" Description="Wer sich wie anmeldet und welche Tätigkeiten jede Rolle ausführen darf." />
 
 @if (message is not null)
 {
     <div class="alert alert-@(isError ? "danger" : "success") py-2">@message</div>
 }
 
+<section class="surface p-0"><div class="table-wrap">
 <table class="table table-sm align-middle">
     <thead><tr><th>Anmeldename</th><th>Name</th><th>E-Mail</th><th>Personalnr.</th><th>RFID-Code</th><th>Sprache</th><th>Rollen</th><th>Neues Kennwort</th><th>Aktiv</th><th></th></tr></thead>
     <tbody>
@@ -37,10 +38,12 @@
         }
     </tbody>
 </table>
+</div></section>
 <button class="btn btn-outline-primary" @onclick="() => users.Add(new UserRow { Id = Guid.NewGuid() })">Benutzer hinzufügen</button>
 
 <h2 class="h5 mt-4">Rollen und Tätigkeiten</h2>
-<table class="table table-sm w-auto">
+<section class="surface p-0"><div class="table-wrap">
+<table class="table table-sm">
     <thead><tr><th>Tätigkeit</th>@foreach (var r in Data.Roles.All().OrderBy(r => r.Name)) { <th>@r.Name</th> }</tr></thead>
     <tbody>
         @foreach (var a in Activities.All)
@@ -55,6 +58,7 @@
         }
     </tbody>
 </table>
+</div></section>
 <p class="form-text">Rechte gelten nach der nächsten Anmeldung. Am Werkstatt-Terminal sofort.</p>
 
 @code {

@@ -8,12 +8,21 @@
 
 <PageTitle>Auswertungen – INCLUDIS 10.1</PageTitle>
 
-<h1>Auswertungen</h1>
+@* Aufbau nach gängigen OEE-Dashboards: erst „wo stehen wir gegen das Ziel“, dann „welcher Faktor zieht runter“,
+   dann „welche Maschine und welcher Grund“. Details in der Tabelle am Ende. *@
+<PageHeader Title="Auswertungen" Description="Kennzahlen nach INCLUDIS-Definition für Maschinen, Gruppen und Zeiträume, mit Ursachen und Vergleich zum Zeitraum davor.">
+    <Actions>
+        @if (rows.Count > 0 && split != "Shift")
+        {
+            <a class="btn btn-outline-secondary" href="@CsvLink" target="_blank"><Icon Name="download" /> CSV für Excel</a>
+        }
+    </Actions>
+</PageHeader>
 
-<div class="row g-2 align-items-end mb-3">
-    <div class="col-md-3">
-        <label class="form-label">Maschine oder Gruppe</label>
-        <select class="form-select" @bind="selection">
+<div class="toolbar">
+    <div class="field" style="min-width: 240px">
+        <label for="sel">Maschine oder Gruppe</label>
+        <select id="sel" class="form-select" @bind="selection" @bind:after="Calculate">
             <option value="*">Alle Maschinen</option>
             @foreach (var g in Data.Machines.All().Select(m => m.Group).Where(g => g is not null).Distinct().Order())
             {
@@ -25,142 +34,214 @@
             }
         </select>
     </div>
-    <div class="col-md-2"><label class="form-label">Von</label><input class="form-control" type="date" @bind="from" /></div>
-    <div class="col-md-2"><label class="form-label">Bis</label><input class="form-control" type="date" @bind="to" /></div>
-    <div class="col-md-2">
-        <label class="form-label">Aufteilung</label>
-        <select class="form-select" @bind="split">
+    <div class="field">
+        <label>Zeitraum</label>
+        <div class="btn-group" role="group">
+            @foreach (var (key, label) in Presets)
+            {
+                <button class="btn btn-outline-secondary @(preset == key ? "active" : string.Empty)" style="@(preset == key ? "background: var(--brand-bg); border-color: var(--brand); color: var(--brand)" : string.Empty)" @onclick="() => SetPreset(key)">@label</button>
+            }
+        </div>
+    </div>
+    <div class="field"><label for="von">Von</label><input id="von" class="form-control" type="date" @bind="from" @bind:after="Custom" /></div>
+    <div class="field"><label for="bis">Bis</label><input id="bis" class="form-control" type="date" @bind="to" @bind:after="Custom" /></div>
+    <div class="field">
+        <label for="split">Aufteilung</label>
+        <select id="split" class="form-select" @bind="split" @bind:after="Calculate">
             <option value="Shift">Schicht</option>
             <option value="Day">Tag</option>
             <option value="Week">Woche</option>
             <option value="Month">Monat</option>
         </select>
     </div>
-    <div class="col-md-3 d-flex gap-2">
-        <button class="btn btn-primary" @onclick="Calculate">Auswerten</button>
-        @if (rows.Count > 0 && split != "Shift")
-        {
-            <a class="btn btn-outline-secondary" href="@CsvLink" target="_blank">CSV / Excel</a>
-        }
-    </div>
 </div>
 
 @if (message is not null)
 {
-    <div class="alert alert-warning">@message</div>
-}
-
-@if (insights.Count > 0)
-{
-    <div class="card p-3 mb-3 border-info">
-        <h2 class="h6">Ursachenhinweise (Vergleich mit den vier Zeiträumen davor)</h2>
-        <ul class="mb-0">
-            @foreach (var i in insights)
-            {
-                <li class="@(i.Level == InsightLevel.High ? "text-danger" : string.Empty)"><strong>@i.Title</strong> – @i.Detail</li>
-            }
-        </ul>
-    </div>
+    <div class="alert alert-warning mb-3">@message</div>
 }
 
 @if (total is not null)
 {
-    <div class="d-flex flex-wrap gap-2 mb-3">
-        <span class="badge fs-5 text-bg-@Fmt.Traffic(total.Oee)">OEE @Fmt.Percent(total.Oee)</span>
-        <span class="badge fs-6 text-bg-light">Effektive Verfügbarkeit @Fmt.Percent(total.EffectiveAvailability)</span>
-        <span class="badge fs-6 text-bg-light">Maschinenverfügbarkeit @Fmt.Percent(total.MachineAvailability)</span>
-        <span class="badge fs-6 text-bg-light">Leistung @Fmt.Percent(total.Performance)</span>
-        <span class="badge fs-6 text-bg-light">Qualität @Fmt.Percent(total.Quality)</span>
-        <span class="badge fs-6 text-bg-light">Auslastung @Fmt.Percent(total.Utilization)</span>
+    <div class="kpis">
+        <KpiTile Label="OEE" Value="total.Oee" Previous="previous?.Oee" Target="Targets.Oee" Primary="true" />
+        <KpiTile Label="Effektive Verfügbarkeit" Value="total.EffectiveAvailability" Previous="previous?.EffectiveAvailability" Target="Targets.Availability" />
+        <KpiTile Label="Leistung" Value="total.Performance" Previous="previous?.Performance" Target="Targets.Performance" />
+        <KpiTile Label="Qualität" Value="total.Quality" Previous="previous?.Quality" Target="Targets.Quality" />
+        <KpiTile Label="Auslastung" Value="total.Utilization" Previous="previous?.Utilization" />
+        <div class="kpi">
+            <div class="label">Gutteile</div>
+            <div class="value">@Fmt.Number(total.Good)</div>
+            <div class="delta">@Fmt.Number(total.Scrap) Ausschuss · @Fmt.Percent(total.ScrapRate)</div>
+        </div>
     </div>
 
-    @if (rows.Count > 1)
+    @if (insights.Count > 0)
     {
-        <svg viewBox="0 0 @(ChartWidth) 180" class="w-100 mb-3" style="max-height: 220px" role="img" aria-label="OEE je Zeitraum">
-            <line x1="40" y1="150" x2="@(ChartWidth - 10)" y2="150" stroke="#999" />
-            <line x1="40" y1="@(150 - 0.85 * 130)" x2="@(ChartWidth - 10)" y2="@(150 - 0.85 * 130)" stroke="#198754" stroke-dasharray="4 4" />
-            <text x="4" y="@(150 - 0.85 * 130 + 4)" font-size="10" fill="#198754">85 %</text>
-            @for (var i = 0; i < rows.Count; i++)
-            {
-                var v = rows[i].Result.Oee ?? 0;
-                var x = 44 + i * BarStep;
-                <rect x="@x" y="@(150 - v * 130)" width="@(BarStep - 4)" height="@(v * 130)" fill="#0d6efd"><title>@rows[i].Label: @Fmt.Percent(rows[i].Result.Oee)</title></rect>
-                @if (rows.Count <= 31)
+        <section class="surface">
+            <div class="surface-header"><h2>Ursachenhinweise</h2><span class="caption">Vergleich mit den gleich langen Zeiträumen davor</span></div>
+            <ul class="list-unstyled mb-0 d-flex flex-column gap-2">
+                @foreach (var i in insights)
                 {
-                    @((MarkupString)$"<text x=\"{x + (BarStep - 4) / 2}\" y=\"166\" font-size=\"9\" text-anchor=\"middle\" fill=\"#555\">{System.Net.WebUtility.HtmlEncode(ShortLabel(rows[i].Label))}</text>")
+                    <li class="d-flex gap-2 align-items-baseline">
+                        <span class="tag @(i.Level == InsightLevel.High ? "alarm" : i.Level == InsightLevel.Medium ? "warn" : string.Empty)">@(i.Level == InsightLevel.High ? "wichtig" : i.Level == InsightLevel.Medium ? "prüfen" : "Info")</span>
+                        <span><strong>@i.Title</strong> <span class="text-muted">– @i.Detail</span></span>
+                    </li>
                 }
-            }
-        </svg>
+            </ul>
+        </section>
     }
 
-    <table class="table table-sm table-striped">
-        <thead>
-            <tr><th>Zeitraum</th><th class="text-end">Plankap.</th><th class="text-end">Laufzeit</th><th class="text-end">Gepl. Stillst.</th><th class="text-end">Ungebucht</th><th class="text-end">Produziert</th><th class="text-end">Gut</th><th class="text-end">Masch.-Verf.</th><th class="text-end">Eff. Verf.</th><th class="text-end">Leistung</th><th class="text-end">Qualität</th><th class="text-end">OEE</th></tr>
-        </thead>
-        <tbody>
-            @foreach (var r in rows)
-            {
-                var x = r.Result;
-                <tr>
-                    <td>@r.Label</td>
-                    <td class="text-end">@Fmt.Hours(x.PlannedCapacity)</td>
-                    <td class="text-end">@Fmt.Hours(x.ActualRunTime)</td>
-                    <td class="text-end">@Fmt.Hours(x.PlannedDowntime)</td>
-                    <td class="text-end">@Fmt.Hours(x.UnbookedDowntime)</td>
-                    <td class="text-end">@Fmt.Number(x.Produced)</td>
-                    <td class="text-end">@Fmt.Number(x.Good)</td>
-                    <td class="text-end">@Fmt.Percent(x.MachineAvailability)</td>
-                    <td class="text-end">@Fmt.Percent(x.EffectiveAvailability)</td>
-                    <td class="text-end">@Fmt.Percent(x.Performance)</td>
-                    <td class="text-end">@Fmt.Percent(x.Quality)</td>
-                    <td class="text-end"><span class="badge text-bg-@Fmt.Traffic(x.Oee)">@Fmt.Percent(x.Oee)</span></td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <div class="grid-2">
+        <section class="surface">
+            <div class="surface-header"><h2>OEE-Verlauf</h2><span class="legend"><span><i style="background: var(--brand)"></i>OEE</span><span><i style="background: #e9a700"></i>unter 60 %</span><span>- - - Ziel @Fmt.Percent(Targets.Oee)</span></span></div>
+            <BarChart Labels="rows.Select(r => ShortLabel(r.Label)).ToList()" Values="rows.Select(r => r.Result.Oee).ToList()" Target="Targets.Oee" Low="0.6" />
+        </section>
 
-    @if (pareto.Count > 0)
-    {
-        <h2 class="h5 mt-4">Stillstandsgründe nach Dauer</h2>
-        <table class="table table-sm w-auto">
-            <thead><tr><th>Grund</th><th>Art</th><th class="text-end">Anzahl</th><th class="text-end">Dauer</th><th></th></tr></thead>
-            <tbody>
-                @foreach (var p in pareto)
+        <section class="surface">
+            <div class="surface-header"><h2>Verlustkaskade</h2><span class="caption">Stunden, wohin die Plankapazität geht</span></div>
+            @{
+                var plan = total.PlannedCapacity.TotalHours;
+                var steps = new (string Label, double Hours, string Kind)[]
                 {
-                    <tr>
-                        <td>@p.Reason</td>
-                        <td>@p.Kind</td>
-                        <td class="text-end">@p.Count</td>
-                        <td class="text-end">@Fmt.Hours(p.Duration)</td>
-                        <td style="width: 200px"><div class="bg-warning" style="height: 10px; width: @((int)(p.Duration / pareto[0].Duration * 100))%"></div></td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    }
+                    ("Plankapazität", plan, "base"),
+                    ("Geplante Stillstände", total.PlannedDowntime.TotalHours, "loss"),
+                    ("Soll-Laufzeit", total.TargetRunTime.TotalHours, "base"),
+                    ("Verfügbarkeitsverlust", Math.Max(0, total.TargetRunTime.TotalHours - total.ActualRunTime.TotalHours), "loss"),
+                    ("Ist-Laufzeit", total.ActualRunTime.TotalHours, "base"),
+                    ("Leistungsverlust", Math.Max(0, total.ActualRunTime.TotalHours - total.TheoreticalRunTime.TotalHours), "loss"),
+                    ("Qualitätsverlust", total.TheoreticalRunTime.TotalHours * (1 - (total.Quality ?? 1)), "loss"),
+                    ("Wertschöpfende Zeit", total.TheoreticalRunTime.TotalHours * (total.Quality ?? 1), "result"),
+                };
+            }
+            <table class="table table-sm">
+                <tbody>
+                    @foreach (var s in steps)
+                    {
+                        <tr>
+                            <td style="width: 42%; white-space: nowrap" class="@(s.Kind == "loss" ? "text-muted" : "fw-semibold")">@(s.Kind == "loss" ? "− " : string.Empty)@s.Label</td>
+                            <td>
+                                <div style="height: 14px; width: @Pct(s.Hours, plan)%; background: @(s.Kind == "loss" ? "#e9a700" : s.Kind == "result" ? "var(--brand)" : "#8a8a8a"); border-radius: 2px"></div>
+                            </td>
+                            <td class="num" style="width: 90px">@Fmt.Dec(s.Hours, "N1") h</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </section>
+
+        <section class="surface">
+            <div class="surface-header"><h2>Stillstandsgründe</h2><span class="caption">ohne Kurzstopps, nach Dauer</span></div>
+            @if (pareto.Count == 0)
+            {
+                <div class="empty"><strong>Keine Stillstände</strong>im gewählten Zeitraum.</div>
+            }
+            else
+            {
+                var max = pareto.Max(p => p.Duration.TotalHours);
+                var sum = pareto.Sum(p => p.Duration.TotalHours);
+                var cum = 0.0;
+                <table class="table table-sm">
+                    <thead><tr><th>Grund</th><th style="width: 40%"></th><th class="num">Anzahl</th><th class="num">Stunden</th><th class="num">kumuliert</th></tr></thead>
+                    <tbody>
+                        @foreach (var p in pareto.Take(10))
+                        {
+                            cum += p.Duration.TotalHours;
+                            <tr>
+                                <td>@p.Reason @if (p.Kind == "geplant") { <span class="tag">geplant</span> } @if (p.Reason == "ohne Grund" || p.Reason == "Ungebucht") { <span class="tag alarm">ungebucht</span> }</td>
+                                <td><div style="height: 12px; width: @Pct(p.Duration.TotalHours, max)%; background: @(p.Kind == "geplant" ? "#b4b4b4" : "var(--brand)"); border-radius: 2px"></div></td>
+                                <td class="num">@p.Count</td>
+                                <td class="num">@Fmt.Dec(p.Duration.TotalHours, "N1")</td>
+                                <td class="num caption">@Fmt.Percent(sum > 0 ? cum / sum : null)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+
+        @if (machineRows.Count > 1)
+        {
+            <section class="surface">
+                <div class="surface-header"><h2>Maschinen im Vergleich</h2><span class="caption">nach OEE, Zielmarke je Faktor</span></div>
+                <table class="table table-sm">
+                    <thead><tr><th>Maschine</th><th class="num">OEE</th><th style="width: 22%">Verfügbarkeit</th><th style="width: 22%">Leistung</th><th style="width: 22%">Qualität</th></tr></thead>
+                    <tbody>
+                        @foreach (var (m, r) in machineRows)
+                        {
+                            <tr>
+                                <td style="white-space: nowrap"><a href="auswertungen?maschine=@m.Number" @onclick="() => SelectMachine(m.Number)" @onclick:preventDefault="true"><strong>@m.Number</strong></a><div class="caption">@m.Group</div></td>
+                                <td class="num"><strong>@Fmt.Percent(r.Oee)</strong></td>
+                                <td><Gauge Value="r.EffectiveAvailability" Target="Targets.Availability" /></td>
+                                <td><Gauge Value="r.Performance" Target="Targets.Performance" /></td>
+                                <td><Gauge Value="r.Quality" Target="Targets.Quality" Warn="0.95" /></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </section>
+        }
+    </div>
+
+    <section class="surface p-0 mt-0">
+        <div class="surface-header px-3 pt-3"><h2>Details je @SplitName</h2><span class="caption">Zeiten in Stunden</span></div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr><th>@SplitName</th><th class="num">Plankapazität</th><th class="num">Laufzeit</th><th class="num">Gepl. Stillstand</th><th class="num">Ungebucht</th><th class="num">Produziert</th><th class="num">Gut</th><th class="num">Masch.-Verf.</th><th class="num">Eff. Verf.</th><th class="num">Leistung</th><th class="num">Qualität</th><th class="num">OEE</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in rows)
+                    {
+                        var x = r.Result;
+                        <tr>
+                            <td>@r.Label</td>
+                            <td class="num">@Fmt.Dec(x.PlannedCapacity.TotalHours, "N1")</td>
+                            <td class="num">@Fmt.Dec(x.ActualRunTime.TotalHours, "N1")</td>
+                            <td class="num">@Fmt.Dec(x.PlannedDowntime.TotalHours, "N1")</td>
+                            <td class="num">@Fmt.Dec(x.UnbookedDowntime.TotalHours, "N1")</td>
+                            <td class="num">@Fmt.Number(x.Produced)</td>
+                            <td class="num">@Fmt.Number(x.Good)</td>
+                            <td class="num">@Fmt.Percent(x.MachineAvailability)</td>
+                            <td class="num">@Fmt.Percent(x.EffectiveAvailability)</td>
+                            <td class="num">@Fmt.Percent(x.Performance)</td>
+                            <td class="num">@Fmt.Percent(x.Quality)</td>
+                            <td class="num"><strong>@Fmt.Percent(x.Oee)</strong></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
 }
 
 @code {
     private sealed record ParetoRow(string Reason, string Kind, int Count, TimeSpan Duration);
 
+    private static readonly (string Key, string Label)[] Presets = [("today", "Heute"), ("yesterday", "Gestern"), ("7", "7 Tage"), ("30", "30 Tage")];
+
+    [SupplyParameterFromQuery(Name = "maschine")]
+    public string? MachineNumber { get; set; }
+
     private string selection = "*";
+    private string preset = "7";
     private IReadOnlyList<Insight> insights = [];
     private DateTime from = DateTime.Today.AddDays(-6);
     private DateTime to = DateTime.Today;
     private string split = "Day";
     private List<KpiRow> rows = [];
     private MachineKpiResult? total;
+    private MachineKpiResult? previous;
     private List<ParetoRow> pareto = [];
+    private List<(Machine Machine, MachineKpiResult Result)> machineRows = [];
     private string? message;
 
-    private int BarStep => Math.Max(6, Math.Min(40, 880 / Math.Max(1, rows.Count)));
-
-    private int ChartWidth => 60 + rows.Count * BarStep;
+    private string SplitName => split switch { "Shift" => "Schicht", "Week" => "Woche", "Month" => "Monat", _ => "Tag" };
 
     private List<Machine> SelectedMachines => selection switch
     {
-        "*" => [.. Data.Machines.All()],
-        var s when s.StartsWith("group:") => [.. Data.Machines.All().Where(m => m.Group == s[6..])],
+        "*" => [.. Data.Machines.All().OrderBy(m => m.Number)],
+        var s when s.StartsWith("group:") => [.. Data.Machines.All().Where(m => m.Group == s[6..]).OrderBy(m => m.Number)],
         var s => [.. Data.Machines.All().Where(m => m.Number == s)],
     };
 
@@ -174,7 +255,40 @@
         }
     }
 
-    protected override void OnInitialized() => Calculate();
+    protected override void OnInitialized()
+    {
+        if (MachineNumber is not null && Data.MachineByNumber(MachineNumber) is not null)
+        {
+            selection = MachineNumber;
+        }
+
+        Calculate();
+    }
+
+    private void SelectMachine(string number)
+    {
+        selection = number;
+        Calculate();
+    }
+
+    private void SetPreset(string key)
+    {
+        preset = key;
+        (from, to, split) = key switch
+        {
+            "today" => (DateTime.Today, DateTime.Today, SelectedMachines.Count == 1 ? "Shift" : "Day"),
+            "yesterday" => (DateTime.Today.AddDays(-1), DateTime.Today.AddDays(-1), SelectedMachines.Count == 1 ? "Shift" : "Day"),
+            "30" => (DateTime.Today.AddDays(-29), DateTime.Today, "Day"),
+            _ => (DateTime.Today.AddDays(-6), DateTime.Today, "Day"),
+        };
+        Calculate();
+    }
+
+    private void Custom()
+    {
+        preset = string.Empty;
+        Calculate();
+    }
 
     private TimeInterval Period(Machine m)
     {
@@ -194,42 +308,59 @@
     {
         message = null;
         var machines = SelectedMachines;
+        rows = [];
+        total = previous = null;
+        insights = [];
+        pareto = [];
+        machineRows = [];
         if (machines.Count == 0)
         {
             message = "Keine Maschine ausgewählt.";
-            rows = [];
-            total = null;
-            insights = [];
             return;
         }
 
         var period = Period(machines[0]);
-        if (split == "Shift")
+        if (split == "Shift" && machines.Count > 1)
         {
-            if (machines.Count > 1)
-            {
-                message = "Die Aufteilung nach Schicht gibt es je Maschine; bitte eine Maschine wählen.";
-                rows = [];
-                total = null;
-                return;
-            }
-
-            rows = [.. Kpis.ByShift(machines[0].Id, period)];
-        }
-        else
-        {
-            rows = [.. Kpis.ByPeriod([.. machines.Select(m => m.Id)], period, Enum.Parse<Granularity>(split))];
+            message = "Die Aufteilung nach Schicht gibt es je Maschine. Bitte eine Maschine wählen oder nach Tag aufteilen.";
+            return;
         }
 
-        insights = InsightsService.Analyze([.. machines.Select(m => m.Id)], period);
-        total = rows.Count > 0 ? KpiAggregate.Combine([.. rows.Select(r => r.Result)]) : null;
+        var ids = machines.Select(m => m.Id).ToList();
+        rows = split == "Shift"
+            ? [.. Kpis.ByShift(machines[0].Id, period)]
+            : [.. Kpis.ByPeriod(ids, period, Enum.Parse<Granularity>(split))];
+        if (rows.Count == 0)
+        {
+            message = "Für diesen Zeitraum liegen noch keine Daten vor.";
+            return;
+        }
+
+        total = KpiAggregate.Combine([.. rows.Select(r => r.Result)]);
+        var effective = new TimeInterval(period.Start, rows[^1].Period.End);
+        var prevPeriod = new TimeInterval(effective.Start - effective.Duration, effective.Start);
+        previous = Kpis.Calculate(ids, prevPeriod);
+        if (previous.ActualRunTime == TimeSpan.Zero)
+        {
+            previous = null;
+        }
+
+        insights = InsightsService.Analyze(ids, effective);
         pareto = [.. machines
-            .SelectMany(m => Downtimes.Stops(m.Id, period))
+            .SelectMany(m => Downtimes.Stops(m.Id, effective))
             .Where(s => !s.IsShortStop)
             .GroupBy(s => s.Reason?.Name ?? "ohne Grund")
             .Select(g => new ParetoRow(g.Key, g.First().Reason?.Status == DowntimeStatus.Planned ? "geplant" : "ungeplant", g.Count(), g.Aggregate(TimeSpan.Zero, (a, s) => a + s.Interval.Duration)))
             .OrderByDescending(p => p.Duration)];
+        if (machines.Count > 1)
+        {
+            machineRows = [.. machines.Select(m => (m, Kpis.Calculate(m.Id, effective))).OrderByDescending(x => x.Item2.Oee ?? -1)];
+        }
     }
 
-    private static string ShortLabel(string label) => label.Length > 5 ? label[..5] : label;
+    private static string Pct(double v, double max) =>
+        (max <= 0 ? 0 : Math.Clamp(v / max * 100, 0, 100)).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string ShortLabel(string label) =>
+        label.Length == 10 && label[2] == '.' ? label[..6] : label.Replace("Schicht ", "S").Replace(" (Früh)", "").Replace(" (Spät)", "").Replace(" (Nacht)", "");
 }

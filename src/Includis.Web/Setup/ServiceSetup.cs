@@ -60,6 +60,7 @@ public static class ServiceSetup
         builder.Services.AddSingleton<INotificationSender>(_ => new SmtpNotificationSender(options.Smtp));
         builder.Services.AddSingleton<OrderService>();
         builder.Services.AddSingleton<KpiService>();
+        builder.Services.AddSingleton<Components.Shared.MachineViewBuilder>();
         builder.Services.AddSingleton<DowntimeService>();
         builder.Services.AddSingleton<ToolLifeService>();
         builder.Services.AddSingleton<AlertService>();

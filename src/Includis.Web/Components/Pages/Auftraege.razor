@@ -8,14 +8,14 @@
 
 <PageTitle>Aufträge – INCLUDIS 10.1</PageTitle>
 
-<h1>Aufträge</h1>
+<PageHeader Title="Aufträge" Description="Offene und laufende Aufträge aus ERP-Import und manueller Anlage." />
 
 @if (message is not null)
 {
     <div class="alert alert-@(isError ? "danger" : "success") py-2">@message</div>
 }
 
-<div class="d-flex gap-2 align-items-center mb-3">
+<div class="toolbar align-items-center">
     <select class="form-select w-auto" @bind="filter">
         <option value="">Alle offenen</option>
         <option value="all">Alle</option>
@@ -65,7 +65,8 @@
     </div>
 }
 
-<table class="table table-sm table-hover">
+<section class="surface p-0"><div class="table-wrap">
+<table class="table table-sm">
     <thead>
         <tr><th>Auftrag</th><th>AG</th><th>Artikel</th><th>Maschine</th><th>Status</th><th class="text-end">Soll</th><th class="text-end">Takt [s]</th><th>Termin</th><th>Quelle</th><th></th></tr>
     </thead>
@@ -114,6 +115,7 @@
         }
     </tbody>
 </table>
+</div></section>
 
 <p class="form-text">CSV-Import: erste Zeile Spaltennamen. Pflicht: Auftrag, Artikel, Maschine, Sollmenge, Solltakt (Sekunden je Takt). Optional: Arbeitsgang, Multiplikator, Werkzeug, Termin. Trennzeichen Semikolon oder Komma.</p>
 

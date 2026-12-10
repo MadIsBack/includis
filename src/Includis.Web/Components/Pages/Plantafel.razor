@@ -7,80 +7,141 @@
 
 <PageTitle>Plantafel – INCLUDIS 10.1</PageTitle>
 
-<h1>Plantafel</h1>
-<p class="text-muted">Termine aus Werkskalender und Solllaufzeit (Restmenge × Soll-Takt / Multiplikator / erwartete Leistung @Fmt.Percent(Data.Settings.PlanningPerformance), plus Rüstzeit). Rot: Ende nach Termin.</p>
+@{
+    var now = Time.GetUtcNow();
+    var tz = Data.Plants.All().Select(p => TimeZoneInfo.FindSystemTimeZoneById(p.TimeZoneId)).FirstOrDefault() ?? TimeZoneInfo.Local;
+    var nowLocal = TimeZoneInfo.ConvertTime(now, tz);
+    var start = now.AddHours(-(nowLocal.Hour % 2 == 0 ? 0 : 1)).AddMinutes(-nowLocal.Minute);
+    var end = start.AddDays(days);
+    var span = (end - start).TotalMinutes;
+    string X(DateTimeOffset t) => Math.Clamp((t - start).TotalMinutes / span * 100, 0, 100).ToString("0.###", Inv);
+    string W(DateTimeOffset a, DateTimeOffset b) => Math.Max(0.3, (Clamp(b, start, end) - Clamp(a, start, end)).TotalMinutes / span * 100).ToString("0.###", Inv);
+    var plans = Data.Machines.All().OrderBy(m => m.Group).ThenBy(m => m.Number).Select(m => (Machine: m, Slots: Schedule.Plan(m.Id))).ToList();
+    var late = plans.Sum(p => p.Slots.Count(s => s.Late));
+    var tickHours = days <= 1 ? 2 : days <= 3 ? 6 : days <= 7 ? 12 : 24;
+}
+
+<PageHeader Title="Plantafel" Description="@($"Reihenfolge der Aufträge je Maschine. Termine aus Werkskalender und Solllaufzeit bei erwarteter Leistung {Fmt.Percent(Data.Settings.PlanningPerformance)}, plus Rüstzeit.")">
+    <Actions>
+        <div class="btn-group" role="group" aria-label="Sichtbereich">
+            @foreach (var d in new[] { 1, 3, 7, 14 })
+            {
+                <button class="btn btn-outline-secondary" style="@(days == d ? "background: var(--brand-bg); border-color: var(--brand); color: var(--brand)" : string.Empty)" @onclick="() => days = d">@(d == 1 ? "1 Tag" : $"{d} Tage")</button>
+            }
+        </div>
+    </Actions>
+</PageHeader>
 
 @if (message is not null)
 {
-    <div class="alert alert-@(isError ? "danger" : "success") py-2">@message</div>
+    <div class="alert alert-@(isError ? "danger" : "success") mb-3">@message</div>
 }
 
-@{
-    var now = Time.GetUtcNow();
-    var horizon = now.AddDays(days);
-    double X(DateTimeOffset t) => Math.Clamp((t - now).TotalHours / (horizon - now).TotalHours, 0, 1) * 100;
-}
-
-<div class="d-flex gap-2 align-items-center mb-2">
-    <label class="form-label mb-0">Sichtbereich</label>
-    <select class="form-select w-auto" @bind="days"><option value="1">1 Tag</option><option value="3">3 Tage</option><option value="7">7 Tage</option><option value="14">14 Tage</option></select>
+<div class="kpis" style="grid-template-columns: repeat(auto-fit, minmax(180px, 220px))">
+    <div class="kpi"><div class="label">Aufträge geplant</div><div class="value">@plans.Sum(p => p.Slots.Count)</div></div>
+    <div class="kpi @(late > 0 ? "is-alarm" : string.Empty)"><div class="label">davon verspätet</div><div class="value">@late</div><div class="delta">Ende nach Termin</div></div>
+    <div class="kpi"><div class="label">Maschine zuerst frei</div><div class="value" style="font-size: 18px; white-space: nowrap">@(plans.Where(p => p.Slots.Count > 0).OrderBy(p => p.Slots[^1].End).Select(p => $"{p.Machine.Number} · {TimeZoneInfo.ConvertTime(p.Slots[^1].End, tz):dd.MM. HH:mm}").FirstOrDefault() ?? "–")</div></div>
 </div>
 
-@foreach (var m in Data.Machines.All().OrderBy(m => m.Number))
-{
-    var plan = Schedule.Plan(m.Id);
-    <div class="card mb-3">
-        <div class="card-header d-flex justify-content-between">
-            <strong>@m.Number · @m.Name</strong>
-            <span class="small text-muted">@plan.Count Aufträge, frei ab @Fmt.Local(plan.Count > 0 ? plan[^1].End : now)</span>
-        </div>
-        <div class="card-body">
-            <div class="position-relative mb-3 bg-light rounded" style="height: 28px">
-                @foreach (var p in plan.Where(p => p.Start < horizon))
-                {
-                    <div class="position-absolute top-0 h-100 rounded border border-white small text-white text-truncate px-1 bg-@(p.Late ? "danger" : p.Order.Status == OrderStatus.Created ? "primary" : "success")"
-                         style="left: @X(p.Start).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)%; width: @Math.Max(0.5, X(p.End) - X(p.Start)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)%"
-                         title="@p.Order.Number: @Fmt.Local(p.Start) – @Fmt.Local(p.End)">@p.Order.Number</div>
-                }
-            </div>
-            <table class="table table-sm align-middle mb-0">
-                <thead><tr><th>#</th><th>Auftrag</th><th>Status</th><th class="text-end">Rest</th><th>Beginn</th><th>Ende</th><th>Termin</th><th></th></tr></thead>
-                <tbody>
-                    @for (var i = 0; i < plan.Count; i++)
-                    {
-                        var p = plan[i];
-                        var index = i;
-                        <tr class="@(p.Late ? "table-danger" : string.Empty)">
-                            <td>@(i + 1)</td>
-                            <td>@p.Order.Number @(p.Order.Operation is { } op ? $"/ {op}" : string.Empty)</td>
-                            <td>@Fmt.Status(p.Order.Status)</td>
-                            <td class="text-end">@Fmt.Number(p.RemainingQuantity)</td>
-                            <td>@Fmt.Local(p.Start)</td>
-                            <td>@Fmt.Local(p.End)</td>
-                            <td>@(p.Order.DueDate is { } d ? Fmt.Local(d) : "–")</td>
-                            <td class="text-end text-nowrap">
-                                @if (p.Order.Status == OrderStatus.Created && canEdit)
-                                {
-                                    <button class="btn btn-sm btn-outline-secondary" title="früher" @onclick="() => Move(p.Order, m.Id, index - 1)">▲</button>
-                                    <button class="btn btn-sm btn-outline-secondary" title="später" @onclick="() => Move(p.Order, m.Id, index + 1)">▼</button>
-                                    <select class="form-select form-select-sm d-inline-block w-auto" @onchange="e => MoveTo(p.Order, e.Value?.ToString())">
-                                        <option value="">Maschine …</option>
-                                        @foreach (var other in Data.Machines.All().Where(o => o.Id != m.Id).OrderBy(o => o.Number))
-                                        {
-                                            <option value="@other.Id">→ @other.Number</option>
-                                        }
-                                    </select>
-                                }
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+<section class="surface">
+    <div class="surface-header">
+        <h2>Belegung</h2>
+        <span class="legend">
+            <span><i style="background: #5c5c5c"></i>läuft</span>
+            <span><i style="background: var(--brand)"></i>geplant</span>
+            <span><i style="background: var(--danger)"></i>verspätet</span>
+            <span>▼ Termin</span>
+            <span><i style="background: var(--danger); width: 2px"></i>jetzt</span>
+        </span>
     </div>
+    <div style="display: grid; grid-template-columns: 180px 1fr; row-gap: 6px; align-items: center">
+        <div></div>
+        <div style="position: relative; height: 22px; border-bottom: 1px solid var(--n-stroke1)">
+            @for (var t = start; t <= end; t = t.AddHours(tickHours))
+            {
+                var lt = TimeZoneInfo.ConvertTime(t, tz);
+                <span class="caption" style="position: absolute; left: @X(t)%; transform: translateX(-50%); white-space: nowrap; @(t == end ? "transform: translateX(-100%)" : t == start ? "transform: none" : string.Empty)">@(lt.Hour == 0 ? lt.ToString("dd.MM.") : lt.ToString("HH:mm"))</span>
+            }
+        </div>
+        @foreach (var (m, slots) in plans)
+        {
+            <div style="padding-right: 12px">
+                <button class="btn btn-subtle p-0 text-start" style="min-height: 0; color: var(--n-fg1)" @onclick="() => selectedMachine = m.Id">
+                    <strong>@m.Number</strong> <span class="caption">@m.Name</span>
+                </button>
+            </div>
+            <div style="position: relative; height: 34px; background: @(selectedMachine == m.Id ? "var(--brand-bg)" : "var(--n-bg3)"); border-radius: 4px">
+                @for (var t = start.AddHours(tickHours); t < end; t = t.AddHours(tickHours))
+                {
+                    <span style="position: absolute; left: @X(t)%; top: 0; bottom: 0; width: 1px; background: var(--n-stroke2)"></span>
+                }
+                @foreach (var p in slots.Where(p => p.End > start && p.Start < end))
+                {
+                    var color = p.Late ? "var(--danger)" : p.Order.Status == OrderStatus.Created ? "var(--brand)" : "#5c5c5c";
+                    var tip = $"{p.Order.Number} · {Data.Articles.Get(p.Order.ArticleId)?.Number} · {Fmt.Local(p.Start, tz)} – {Fmt.Local(p.End, tz)}{(p.Late ? " · verspätet" : string.Empty)}";
+                    <button title="@tip"
+                            @onclick="() => { selectedMachine = m.Id; selectedOrder = p.Order.Id; }"
+                            style="position: absolute; top: 4px; bottom: 4px; left: @X(p.Start)%; width: @W(p.Start, p.End)%; background: @color; color: #fff; border: 0; border-radius: 3px; font-size: 12px; text-align: left; padding: 0 6px; overflow: hidden; white-space: nowrap; outline: @(selectedOrder == p.Order.Id ? "2px solid #000" : "none"); outline-offset: 1px">
+                        @p.Order.Number
+                    </button>
+                    @if (p.Order.DueDate is { } due && due > start && due < end)
+                    {
+                        <span title="Termin @p.Order.Number" style="position: absolute; left: @X(due)%; top: -6px; transform: translateX(-50%); font-size: 10px; color: @(p.Late ? "var(--danger)" : "var(--n-fg2)")">▼</span>
+                    }
+                }
+                <span style="position: absolute; left: @X(now)%; top: -4px; bottom: -4px; width: 2px; background: var(--danger)"></span>
+            </div>
+        }
+    </div>
+</section>
+
+@if (plans.FirstOrDefault(p => p.Machine.Id == selectedMachine) is { Machine: not null } sel)
+{
+    <section class="surface p-0">
+        <div class="surface-header px-3 pt-3">
+            <h2>Reihenfolge @sel.Machine.Number · @sel.Machine.Name</h2>
+            <span class="caption">Begonnene Aufträge bleiben vorn. Mit ▲ ▼ umsortieren, über „Maschine“ verlagern.</span>
+        </div>
+        <table class="table">
+            <thead><tr><th style="width: 40px">#</th><th>Auftrag</th><th>Artikel</th><th>Status</th><th class="num">Rest</th><th>Beginn</th><th>Ende</th><th>Termin</th><th class="row-actions"></th></tr></thead>
+            <tbody>
+                @for (var i = 0; i < sel.Slots.Count; i++)
+                {
+                    var p = sel.Slots[i];
+                    var index = i;
+                    <tr class="@(p.Late ? "is-alarm" : string.Empty)" style="@(selectedOrder == p.Order.Id ? "outline: 2px solid var(--brand); outline-offset: -2px" : string.Empty)">
+                        <td>@(i + 1)</td>
+                        <td><strong>@p.Order.Number</strong> @(p.Order.Operation is { } op ? $"/ {op}" : string.Empty)</td>
+                        <td>@Data.Articles.Get(p.Order.ArticleId)?.Number</td>
+                        <td><span class="tag @(p.Order.Status == OrderStatus.Created ? string.Empty : "brand")">@Fmt.Status(p.Order.Status)</span></td>
+                        <td class="num">@Fmt.Number(p.RemainingQuantity)</td>
+                        <td>@Fmt.Local(p.Start, tz)</td>
+                        <td>@Fmt.Local(p.End, tz) @if (p.Late) { <span class="tag alarm">verspätet</span> }</td>
+                        <td>@(p.Order.DueDate is { } d ? Fmt.Local(d, tz) : "–")</td>
+                        <td class="row-actions">
+                            @if (p.Order.Status == OrderStatus.Created && canEdit)
+                            {
+                                <button class="btn btn-sm btn-subtle" title="früher" aria-label="früher" @onclick="() => Move(p.Order, sel.Machine.Id, index - 1)"><Icon Name="up" /></button>
+                                <button class="btn btn-sm btn-subtle" title="später" aria-label="später" @onclick="() => Move(p.Order, sel.Machine.Id, index + 1)"><Icon Name="down" /></button>
+                                <select class="form-select form-select-sm d-inline-block w-auto" aria-label="Auf andere Maschine" @onchange="e => MoveTo(p.Order, e.Value?.ToString())">
+                                    <option value="">Maschine …</option>
+                                    @foreach (var other in Data.Machines.All().Where(o => o.Id != sel.Machine.Id).OrderBy(o => o.Number))
+                                    {
+                                        <option value="@other.Id">→ @other.Number</option>
+                                    }
+                                </select>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
 }
 
 @code {
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
@@ -88,9 +149,19 @@
     private bool canEdit;
     private string? message;
     private bool isError;
+    private Guid selectedMachine;
+    private Guid? selectedOrder;
 
-    protected override async Task OnInitializedAsync() =>
+    private static DateTimeOffset Clamp(DateTimeOffset t, DateTimeOffset a, DateTimeOffset b) => t < a ? a : t > b ? b : t;
+
+    protected override async Task OnInitializedAsync()
+    {
         canEdit = (await AuthState).User.HasClaim(ClaimNames.Activity, Activities.OrderEdit);
+        // Vorauswahl: Maschine mit verspätetem Auftrag, sonst die erste.
+        selectedMachine = Data.Machines.All().OrderBy(m => m.Group).ThenBy(m => m.Number)
+            .Select(m => (m.Id, Late: Schedule.Plan(m.Id).Any(s => s.Late)))
+            .OrderByDescending(x => x.Late).Select(x => x.Id).FirstOrDefault();
+    }
 
     private void Move(ProductionOrder order, Guid machineId, int position)
     {

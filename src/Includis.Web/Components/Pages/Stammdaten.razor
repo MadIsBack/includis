@@ -5,8 +5,9 @@
 
 <PageTitle>Stammdaten – INCLUDIS 10.1</PageTitle>
 
-<h1>Stammdaten</h1>
-<p><a href="stammdaten/erweitert">Messkanäle, Etiketten, Zeichnungen, CSV-Import →</a></p>
+<PageHeader Title="Maschinen und Artikel" Description="Werke, Maschinen, Werkzeuge, Artikel sowie Stillstands- und Ausschussgründe. Änderungen gelten sofort.">
+    <Actions><a class="btn btn-outline-secondary" href="stammdaten/erweitert">Kanäle, Etiketten, Import</a></Actions>
+</PageHeader>
 
 <ul class="nav nav-tabs mb-3">
     @foreach (var t in tabs)
@@ -23,6 +24,7 @@
 @switch (tab)
 {
     case "Maschinen":
+        <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle">
             <thead><tr><th>Nummer</th><th>Name</th><th>Gruppe</th><th>Werk</th><th>Kurzstillstand [s]</th><th>Toleranz −/+ [%]</th><th>Signalquelle</th><th></th></tr></thead>
             <tbody>
@@ -41,10 +43,12 @@
                 }
             </tbody>
         </table>
+        </div></section>
         <button class="btn btn-outline-primary" @onclick="AddMachine">Maschine hinzufügen</button>
         break;
 
     case "Werkzeuge":
+        <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle">
             <thead><tr><th>Nummer</th><th>Name</th><th>Multiplikator</th><th>Standmenge [Hübe]</th><th>Warnung ab [%]</th><th></th></tr></thead>
             <tbody>
@@ -61,10 +65,12 @@
                 }
             </tbody>
         </table>
+        </div></section>
         <button class="btn btn-outline-primary" @onclick="() => tools.Add(new ToolRow { Id = Guid.NewGuid(), Multiplier = 1, WarnPercent = 90 })">Werkzeug hinzufügen</button>
         break;
 
     case "Artikel":
+        <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle">
             <thead><tr><th>Nummer</th><th>Name</th><th>Soll-Takt [s]</th><th></th></tr></thead>
             <tbody>
@@ -79,11 +85,13 @@
                 }
             </tbody>
         </table>
+        </div></section>
         <button class="btn btn-outline-primary" @onclick="() => articles.Add(new ArticleRow { Id = Guid.NewGuid() })">Artikel hinzufügen</button>
         break;
 
     case "Stillstandsgründe":
         <p class="text-muted small">„Geplant“ rechnet den Stillstand aus der Soll-Laufzeit heraus; „ungeplant“ senkt die Verfügbarkeit. Die Einstellung gilt für alle Maschinen.</p>
+        <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle">
             <thead><tr><th>Kürzel</th><th>Name</th><th>Kategorie</th><th>Geplant</th><th>Auftragsmangel</th><th>Rüsten</th><th>Standard ungebucht</th><th></th></tr></thead>
             <tbody>
@@ -102,11 +110,13 @@
                 }
             </tbody>
         </table>
+        </div></section>
         <button class="btn btn-outline-primary" @onclick="() => reasons.Add(new ReasonRow { Id = Guid.NewGuid() })">Grund hinzufügen</button>
         break;
 
     case "Ausschussgründe":
-        <table class="table table-sm align-middle w-auto">
+        <section class="surface p-0"><div class="table-wrap">
+        <table class="table table-sm align-middle">
             <thead><tr><th>Kürzel</th><th>Name</th><th></th></tr></thead>
             <tbody>
                 @foreach (var r in scrapReasons)
@@ -119,11 +129,13 @@
                 }
             </tbody>
         </table>
+        </div></section>
         <button class="btn btn-outline-primary" @onclick="() => scrapReasons.Add(new ScrapRow { Id = Guid.NewGuid() })">Grund hinzufügen</button>
         break;
 
     case "Werke":
-        <table class="table table-sm align-middle w-auto">
+        <section class="surface p-0"><div class="table-wrap">
+        <table class="table table-sm align-middle">
             <thead><tr><th>Kürzel</th><th>Name</th><th>Zeitzone</th><th></th></tr></thead>
             <tbody>
                 @foreach (var p in plants)
@@ -137,6 +149,7 @@
                 }
             </tbody>
         </table>
+        </div></section>
         <button class="btn btn-outline-primary" @onclick="AddPlant">Werk hinzufügen</button>
         break;
 }

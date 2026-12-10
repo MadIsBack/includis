@@ -7,83 +7,123 @@
 
 <PageTitle>Aufgaben und Wartung – INCLUDIS 10.1</PageTitle>
 
-<h1>Aufgaben und Wartung</h1>
+@{
+    var open = Tasks.Open().Where(t => filterMachine == Guid.Empty || t.MachineId == filterMachine).OrderBy(t => t.Kind == TaskKind.ProcessLimit ? 0 : 1).ThenBy(t => t.CreatedAt).ToList();
+    foreach (var t in open) { notes.TryAdd(t.Id, null); }
+    var maint = Maintenance.All().Where(s => filterMachine == Guid.Empty || s.Machine.Id == filterMachine).OrderByDescending(s => s.Share).ToList();
+}
+
+<PageHeader Title="Aufgaben und Wartung" Description="Aufgaben (BDA-Jobs) entstehen bei Abweichungen von Taktzeit oder Prozessgrenzen, bei fälliger Wartung oder von Hand. Sie werden am Terminal oder hier erledigt.">
+    <Actions>
+        <button class="btn btn-primary" @onclick="() => showNewTask = !showNewTask"><Icon Name="plus" /> Aufgabe anlegen</button>
+    </Actions>
+</PageHeader>
 
 @if (message is not null)
 {
-    <div class="alert alert-success py-2">@message</div>
+    <div class="alert alert-success mb-3">@message</div>
 }
 
-<h2 class="h5">Offene Aufgaben (BDA-Jobs)</h2>
-<table class="table table-sm align-middle">
-    <thead><tr><th>Seit</th><th>Maschine</th><th>Art</th><th>Aufgabe</th><th>Erledigt mit Notiz</th></tr></thead>
-    <tbody>
-        @foreach (var t in Tasks.Open())
-        {
-            <tr>
-                <td class="text-nowrap">@Fmt.Local(t.CreatedAt)</td>
-                <td>@Data.Machines.Get(t.MachineId)?.Number</td>
-                <td>@KindName(t.Kind)</td>
-                <td><strong>@t.Title</strong><div class="small text-muted">@t.Details</div></td>
-                <td>
-                    <div class="input-group input-group-sm">
-                        <input class="form-control" placeholder="Notiz" @bind="notes[t.Id]" />
-                        <button class="btn btn-success" @onclick="() => Complete(t)">Erledigt</button>
-                    </div>
-                </td>
-            </tr>
-        }
-    </tbody>
-</table>
+<div class="kpis" style="grid-template-columns: repeat(auto-fit, minmax(180px, 240px))">
+    <div class="kpi"><div class="label">Offene Aufgaben</div><div class="value">@open.Count</div></div>
+    <div class="kpi @(open.Any(t => t.Kind == TaskKind.ProcessLimit) ? "is-alarm" : string.Empty)"><div class="label">davon Prozessgrenze</div><div class="value">@open.Count(t => t.Kind == TaskKind.ProcessLimit)</div></div>
+    <div class="kpi @(maint.Any(s => s.Due) ? "is-warning" : string.Empty)"><div class="label">Wartung fällig</div><div class="value">@maint.Count(s => s.Due)</div><div class="delta">@maint.Count(s => s.Warning && !s.Due) bald fällig</div></div>
+</div>
 
-<div class="card p-3 mb-4" style="max-width: 48rem">
-    <h3 class="h6">Aufgabe anlegen</h3>
-    <div class="row g-2">
-        <div class="col-md-3"><select class="form-select" @bind="newMachine">@foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Id">@m.Number</option> }</select></div>
-        <div class="col-md-4"><input class="form-control" placeholder="Titel" @bind="newTitle" /></div>
-        <div class="col-md-3"><input class="form-control" placeholder="Beschreibung" @bind="newDetails" /></div>
-        <div class="col-md-2"><button class="btn btn-primary w-100" @onclick="Create">Anlegen</button></div>
+<div class="toolbar">
+    <div class="field">
+        <label for="fm">Maschine</label>
+        <select id="fm" class="form-select" @bind="filterMachine">
+            <option value="@Guid.Empty">Alle Maschinen</option>
+            @foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Id">@m.Number · @m.Name</option> }
+        </select>
     </div>
 </div>
 
-<h2 class="h5">Wartungspläne</h2>
-<table class="table table-sm align-middle">
-    <thead><tr><th>Maschine</th><th>Wartung</th><th>Intervall</th><th style="width: 25%">Stand</th><th>Zuletzt</th><th></th></tr></thead>
-    <tbody>
-        @foreach (var s in Maintenance.All())
-        {
-            <tr>
-                <td>@s.Machine.Number</td>
-                <td>@s.Plan.Name</td>
-                <td>@Fmt.Dec(s.Plan.Interval, "0.##") @MaintenanceService.Unit(s.Plan.Basis)</td>
-                <td>
-                    <div class="progress" role="progressbar" aria-valuenow="@((int)(s.Share * 100))" aria-valuemin="0" aria-valuemax="100">
-                        <div class="progress-bar bg-@(s.Due ? "danger" : s.Warning ? "warning" : "success")" style="width: @(Math.Min(100, (int)(s.Share * 100)))%">@Fmt.Dec(s.Used, "0.#")</div>
-                    </div>
-                </td>
-                <td>@Fmt.Local(s.Plan.LastDoneAt)</td>
-                <td><button class="btn btn-sm btn-outline-success" @onclick="() => Done(s.Plan)">Wartung erledigt</button></td>
-            </tr>
-        }
-    </tbody>
-</table>
-
-<div class="card p-3" style="max-width: 48rem">
-    <h3 class="h6">Wartungsplan anlegen</h3>
-    <div class="row g-2">
-        <div class="col-md-2"><select class="form-select" @bind="planMachine">@foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Id">@m.Number</option> }</select></div>
-        <div class="col-md-4"><input class="form-control" placeholder="Name, z. B. Schmierung" @bind="planName" /></div>
-        <div class="col-md-2"><input class="form-control" type="number" min="1" @bind="planInterval" /></div>
-        <div class="col-md-2">
-            <select class="form-select" @bind="planBasis">
-                <option value="@MaintenanceBasis.RunHours">Laufstunden</option>
-                <option value="@MaintenanceBasis.Strokes">Hübe</option>
-                <option value="@MaintenanceBasis.Days">Tage</option>
-            </select>
+@if (showNewTask)
+{
+    <section class="surface">
+        <div class="surface-header"><h2>Neue Aufgabe</h2></div>
+        <div class="row g-2 align-items-end">
+            <div class="col-md-2"><label class="form-label">Maschine</label><select class="form-select" @bind="newMachine">@foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Id">@m.Number</option> }</select></div>
+            <div class="col-md-4"><label class="form-label">Titel</label><input class="form-control" placeholder="z. B. Abstreifer nachstellen" @bind="newTitle" /></div>
+            <div class="col-md-4"><label class="form-label">Beschreibung</label><input class="form-control" @bind="newDetails" /></div>
+            <div class="col-md-2 d-flex gap-2"><button class="btn btn-primary flex-fill" @onclick="Create">Anlegen</button><button class="btn btn-outline-secondary" @onclick="() => showNewTask = false">Abbrechen</button></div>
         </div>
-        <div class="col-md-2"><button class="btn btn-primary w-100" @onclick="AddPlan">Anlegen</button></div>
+    </section>
+}
+
+<section class="surface p-0">
+    <div class="surface-header px-3 pt-3"><h2>Offene Aufgaben</h2><span class="caption">Prozessgrenzen zuerst, dann nach Alter</span></div>
+    @if (open.Count == 0)
+    {
+        <div class="empty"><strong>Keine offenen Aufgaben</strong>Alles erledigt.</div>
+    }
+    else
+    {
+        <table class="table">
+            <thead><tr><th>Seit</th><th>Maschine</th><th>Art</th><th>Aufgabe</th><th style="width: 34%">Erledigen</th></tr></thead>
+            <tbody>
+                @foreach (var t in open)
+                {
+                    <tr>
+                        <td class="text-nowrap">@Fmt.Local(t.CreatedAt)<div class="caption">@MachineViewBuilder.Duration(DateTimeOffset.UtcNow - t.CreatedAt)</div></td>
+                        <td><strong>@Data.Machines.Get(t.MachineId)?.Number</strong></td>
+                        <td><span class="tag @(t.Kind == TaskKind.ProcessLimit ? "alarm" : t.Kind is TaskKind.CycleTolerance or TaskKind.Maintenance or TaskKind.ToolLife ? "warn" : string.Empty)">@KindName(t.Kind)</span></td>
+                        <td><strong>@t.Title</strong><div class="caption">@t.Details</div></td>
+                        <td>
+                            <div class="input-group input-group-sm">
+                                <input class="form-control form-control-sm" placeholder="Notiz (optional)" @bind="notes[t.Id]" />
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => Complete(t)"><Icon Name="check" /> Erledigt</button>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+<section class="surface p-0">
+    <div class="surface-header px-3 pt-3"><h2>Wartungspläne</h2><span class="caption">nach Anteil verbraucht</span></div>
+    <table class="table">
+        <thead><tr><th>Maschine</th><th>Wartung</th><th class="num">Intervall</th><th style="width: 30%">Stand</th><th>Zuletzt</th><th class="row-actions"></th></tr></thead>
+        <tbody>
+            @foreach (var s in maint)
+            {
+                <tr>
+                    <td><strong>@s.Machine.Number</strong></td>
+                    <td>@s.Plan.Name @if (s.Due) { <span class="tag warn">fällig</span> } else if (s.Warning) { <span class="tag">bald fällig</span> }</td>
+                    <td class="num">@Fmt.Dec(s.Plan.Interval) @MaintenanceService.Unit(s.Plan.Basis)</td>
+                    <td>
+                        <div class="meter">
+                            <span class="track"><span class="fill @(s.Due ? "warn" : string.Empty)" style="width: @(Math.Min(100, (int)(s.Share * 100)))%"></span></span>
+                            <span class="val" style="width: 120px">@Fmt.Dec(s.Used, "0.#") / @Fmt.Dec(s.Plan.Interval) (@Fmt.Dec(s.Share * 100, "0") %)</span>
+                        </div>
+                    </td>
+                    <td>@Fmt.Local(s.Plan.LastDoneAt)</td>
+                    <td class="row-actions"><button class="btn btn-sm btn-outline-secondary" @onclick="() => Done(s.Plan)"><Icon Name="check" /> Wartung erledigt</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <div class="px-3 pb-3 pt-2 border-top">
+        <div class="caption mb-2">Neuer Wartungsplan</div>
+        <div class="row g-2 align-items-end">
+            <div class="col-md-2"><select class="form-select" aria-label="Maschine" @bind="planMachine">@foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Id">@m.Number</option> }</select></div>
+            <div class="col-md-4"><input class="form-control" placeholder="Name, z. B. Schmierung" aria-label="Name" @bind="planName" /></div>
+            <div class="col-md-2"><input class="form-control" type="number" min="1" aria-label="Intervall" @bind="planInterval" /></div>
+            <div class="col-md-2">
+                <select class="form-select" aria-label="Grundlage" @bind="planBasis">
+                    <option value="@MaintenanceBasis.RunHours">Laufstunden</option>
+                    <option value="@MaintenanceBasis.Strokes">Hübe</option>
+                    <option value="@MaintenanceBasis.Days">Tage</option>
+                </select>
+            </div>
+            <div class="col-md-2"><button class="btn btn-outline-secondary w-100" @onclick="AddPlan"><Icon Name="plus" /> Anlegen</button></div>
+        </div>
     </div>
-</div>
+</section>
 
 @code {
     [CascadingParameter]
@@ -99,6 +139,8 @@
     private MaintenanceBasis planBasis = MaintenanceBasis.RunHours;
     private Guid? userId;
     private string? message;
+    private bool showNewTask;
+    private Guid filterMachine;
 
     protected override async Task OnInitializedAsync()
     {
@@ -136,6 +178,7 @@
         notes[task.Id] = null;
         newTitle = string.Empty;
         newDetails = null;
+        showNewTask = false;
         message = "Aufgabe angelegt.";
     }
 

@@ -8,8 +8,7 @@
 
 <PageTitle>Weitere Stammdaten – INCLUDIS 10.1</PageTitle>
 
-<h1>Weitere Stammdaten</h1>
-<p><a href="stammdaten">← Maschinen, Werkzeuge, Artikel, Gründe</a></p>
+<PageHeader Title="Kanäle, Etiketten, Import" Description="Messkanäle für Prozess- und Energiedaten, Etikettenvorlagen und Drucker, Zeichnungen je Artikel und Stammdaten-Import aus CSV." />
 
 <ul class="nav nav-tabs mb-3">
     @foreach (var t in tabs)
@@ -27,6 +26,7 @@
 {
     case "Messkanäle":
         <p class="text-muted small">Prozesswerte (Temperatur, Druck …) mit Grenzen; außerhalb entsteht eine Aufgabe und ein Alarm. Energiezähler liefern Zählerstände in kWh. Der Name muss dem Kanal der Datenerfassung entsprechen.</p>
+        <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle">
             <thead><tr><th>Maschine</th><th>Name</th><th>Einheit</th><th>Art</th><th>Min</th><th>Max</th><th></th></tr></thead>
             <tbody>
@@ -47,6 +47,7 @@
                 }
             </tbody>
         </table>
+        </div></section>
         <button class="btn btn-outline-primary" @onclick="AddChannel">Kanal hinzufügen</button>
         break;
 
@@ -66,7 +67,8 @@
         <button class="btn btn-outline-primary mb-4" @onclick="AddLabel">Vorlage hinzufügen</button>
 
         <h2 class="h6">Drucker (Rohdaten über TCP, meist Port 9100)</h2>
-        <table class="table table-sm align-middle w-auto">
+        <section class="surface p-0"><div class="table-wrap">
+        <table class="table table-sm align-middle">
             <thead><tr><th>Name</th><th>Adresse</th><th>Port</th><th></th></tr></thead>
             <tbody>
                 @foreach (var p in printers)
@@ -83,6 +85,7 @@
                 }
             </tbody>
         </table>
+        </div></section>
         <button class="btn btn-outline-primary" @onclick="AddPrinter">Drucker hinzufügen</button>
         break;
 
@@ -96,6 +99,7 @@
             <div class="col-md-3"><label class="form-label">Bezeichnung</label><input class="form-control" @bind="docName" placeholder="z. B. Zeichnung Rev. C" /></div>
             <div class="col-md-4"><label class="form-label">Datei (max. 20 MB)</label><InputFile class="form-control" OnChange="Upload" accept=".pdf,.png,.jpg,.jpeg" /></div>
         </div>
+        <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle">
             <thead><tr><th>Artikel</th><th>Bezeichnung</th><th>Datei</th><th>Hochgeladen</th><th></th></tr></thead>
             <tbody>
@@ -111,6 +115,7 @@
                 }
             </tbody>
         </table>
+        </div></section>
         break;
 
     case "Import":

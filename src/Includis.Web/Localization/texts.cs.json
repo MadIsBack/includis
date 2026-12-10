@@ -59,5 +59,7 @@
   "terminal.print": "Tisk",
   "terminal.printed": "Etikety odeslány",
   "terminal.tasks": "Otevřené úkoly",
-  "terminal.taskDone": "Hotovo"
+  "terminal.taskDone": "Hotovo",
+  "terminal.quantities": "Zaúčtovat množství",
+  "terminal.book": "Zaúčtovat"
 }

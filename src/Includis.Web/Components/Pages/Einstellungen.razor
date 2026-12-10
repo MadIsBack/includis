@@ -5,14 +5,14 @@
 
 <PageTitle>Einstellungen – INCLUDIS 10.1</PageTitle>
 
-<h1>Einstellungen</h1>
+<PageHeader Title="Einstellungen" Description="Rechenregeln, Alarme, Terminal-Anmeldung, Planung und Schnittstellen. Gilt für die ganze Installation." />
 
 @if (message is not null)
 {
     <div class="alert alert-success py-2">@message</div>
 }
 
-<div class="card p-3" style="max-width: 48rem">
+<div class="surface" style="max-width: 52rem">
     <div class="mb-3">
         <label class="form-label">Ausschuss im Auftrag</label>
         <select class="form-select" @bind="scrapMode">

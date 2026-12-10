@@ -59,5 +59,7 @@
   "terminal.print": "打印",
   "terminal.printed": "标签已发送",
   "terminal.tasks": "待办任务",
-  "terminal.taskDone": "完成"
+  "terminal.taskDone": "完成",
+  "terminal.quantities": "数量登记",
+  "terminal.book": "登记"
 }

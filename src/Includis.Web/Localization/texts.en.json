@@ -59,5 +59,7 @@
   "terminal.print": "Print",
   "terminal.printed": "Labels sent",
   "terminal.tasks": "Open tasks",
-  "terminal.taskDone": "Done"
+  "terminal.taskDone": "Done",
+  "terminal.quantities": "Book quantities",
+  "terminal.book": "Book"
 }

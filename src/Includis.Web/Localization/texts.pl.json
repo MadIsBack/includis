@@ -59,5 +59,7 @@
   "terminal.print": "Drukuj",
   "terminal.printed": "Etykiety wysłane",
   "terminal.tasks": "Otwarte zadania",
-  "terminal.taskDone": "Wykonane"
+  "terminal.taskDone": "Wykonane",
+  "terminal.quantities": "Księgowanie ilości",
+  "terminal.book": "Zaksięguj"
 }

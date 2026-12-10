@@ -15,7 +15,7 @@ Webbasiertes Manufacturing Execution System (MES) in C# / .NET 10. Nachfolger vo
 | `src/Includis.EdgeCollector` | Maschinendatenerfassung: Simulator, Modbus TCP (E/A-Gateways), Übertragung an den Server mit Puffer |
 | `tests/` | Tests für Kennzahlen, Kalender, Fachlogik, Ablage, Berechtigungen, MCP und KI-Assistent |
 
-Kennzahlen: [docs/kennzahlen.md](docs/kennzahlen.md). Betrieb, API und MCP: [docs/betrieb.md](docs/betrieb.md).
+Kennzahlen: [docs/kennzahlen.md](docs/kennzahlen.md). Oberflächen: [docs/ui-richtlinien.md](docs/ui-richtlinien.md) (ISA-101 für Leitstand und Terminal, Fluent 2 für Büroseiten). Betrieb, API und MCP: [docs/betrieb.md](docs/betrieb.md).
 
 ## Bauen und starten
 

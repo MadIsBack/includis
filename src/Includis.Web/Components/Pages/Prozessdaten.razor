@@ -6,10 +6,10 @@
 
 <PageTitle>Prozessdaten – INCLUDIS 10.1</PageTitle>
 
-<h1>Prozessdaten</h1>
+<PageHeader Title="Prozessdaten" Description="Messwerte je Kanal mit Grenzen. Rote Punkte sind Werte außerhalb der Grenzen; beim Überschreiten entsteht eine Aufgabe." />
 
-<div class="row g-2 align-items-end mb-3">
-    <div class="col-md-3">
+<div class="toolbar">
+    <div class="field">
         <label class="form-label">Maschine</label>
         <select class="form-select" @bind="machineId" @bind:after="Load">
             @foreach (var m in Data.Machines.All().OrderBy(m => m.Number))
@@ -18,7 +18,7 @@
             }
         </select>
     </div>
-    <div class="col-md-2">
+    <div class="field">
         <label class="form-label">Zeitraum</label>
         <select class="form-select" @bind="hours" @bind:after="Load">
             <option value="1">1 Stunde</option>
@@ -27,7 +27,7 @@
             <option value="168">7 Tage</option>
         </select>
     </div>
-    <div class="col-md-2"><button class="btn btn-outline-primary" @onclick="Load">Aktualisieren</button></div>
+    <div class="field"><button class="btn btn-outline-primary" @onclick="Load">Aktualisieren</button></div>
 </div>
 
 @if (channels.Count == 0)
@@ -38,9 +38,9 @@
 @foreach (var c in channels)
 {
     var values = series.GetValueOrDefault(c.Name) ?? [];
-    <div class="card p-3 mb-3">
+    <section class="surface">
         <div class="d-flex justify-content-between">
-            <h2 class="h6 mb-2">@c.Name [@c.Unit]</h2>
+            <h2>@c.Name [@c.Unit]</h2>
             <span class="small text-muted">Grenzen @(c.Min is { } lo1 ? Fmt.Dec(lo1) : "–") bis @(c.Max is { } hi1 ? Fmt.Dec(hi1) : "–")</span>
         </div>
         @if (values.Count == 0)
@@ -54,23 +54,38 @@
             if (hi - lo < 1e-9) { hi = lo + 1; }
             var span = (to - from).TotalSeconds;
             double X(DateTimeOffset t) => 40 + (t - from).TotalSeconds / span * 900;
-            double Y(double v) => 170 - (v - lo) / (hi - lo) * 150;
+            double Y(double v) => 180 - (v - lo) / (hi - lo) * 165;
             var violations = values.Count(v => MonitoringService.IsViolation(c, v.Value));
-            <svg viewBox="0 0 950 190" class="w-100" style="max-height: 220px" role="img" aria-label="Verlauf @c.Name">
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string F(double d) => d.ToString("0.#", inv);
+            var tz = Data.TimeZoneOf(Data.Machines.Get(machineId)!);
+            <svg viewBox="0 0 950 210" class="chart w-100" role="img" aria-label="Verlauf @c.Name">
+                @for (var g = 0; g <= 4; g++)
+                {
+                    var gv = lo + (hi - lo) * g / 4;
+                    <line class="grid" x1="40" x2="940" y1="@F(Y(gv))" y2="@F(Y(gv))" />
+                    @((MarkupString)$"<text x=\"34\" y=\"{F(Y(gv) + 4)}\" text-anchor=\"end\">{Fmt.Dec(gv, "0")}</text>")
+                }
+                @for (var k = 0; k <= 6; k++)
+                {
+                    var t = from + (to - from) * k / 6;
+                    @((MarkupString)$"<text x=\"{F(X(t))}\" y=\"200\" text-anchor=\"{(k == 0 ? "start" : k == 6 ? "end" : "middle")}\">{TimeZoneInfo.ConvertTime(t, tz):HH:mm}</text>")
+                }
                 @if (c.Max is { } max)
                 {
-                    <line x1="40" x2="940" y1="@Y(max)" y2="@Y(max)" stroke="#dc3545" stroke-dasharray="4 4" />
+                    <line class="target" x1="40" x2="940" y1="@F(Y(max))" y2="@F(Y(max))" />
+                    @((MarkupString)$"<text x=\"940\" y=\"{F(Y(max) - 4)}\" text-anchor=\"end\">max {Fmt.Dec(max)} {c.Unit}</text>")
                 }
                 @if (c.Min is { } min)
                 {
-                    <line x1="40" x2="940" y1="@Y(min)" y2="@Y(min)" stroke="#dc3545" stroke-dasharray="4 4" />
+                    <line class="target" x1="40" x2="940" y1="@F(Y(min))" y2="@F(Y(min))" />
+                    @((MarkupString)$"<text x=\"940\" y=\"{F(Y(min) - 4)}\" text-anchor=\"end\">min {Fmt.Dec(min)} {c.Unit}</text>")
                 }
-                <polyline fill="none" stroke="#0d6efd" stroke-width="1.5" points="@string.Join(' ', values.Select(v => $"{X(v.Timestamp):0.#},{Y(v.Value):0.#}"))" />
+                <polyline class="line" points="@string.Join(' ', values.Select(v => $"{F(X(v.Timestamp))},{F(Y(v.Value))}"))" />
                 @foreach (var v in values.Where(v => MonitoringService.IsViolation(c, v.Value)).Take(200))
                 {
-                    <circle cx="@X(v.Timestamp).ToString("0.#")" cy="@Y(v.Value).ToString("0.#")" r="2.5" fill="#dc3545" />
+                    <circle cx="@F(X(v.Timestamp))" cy="@F(Y(v.Value))" r="3" fill="#c50f1f" />
                 }
-                @((MarkupString)$"<text x=\"2\" y=\"24\" font-size=\"11\" fill=\"#555\">{hi:0.#}</text><text x=\"2\" y=\"172\" font-size=\"11\" fill=\"#555\">{lo:0.#}</text>")
             </svg>
             <div class="small d-flex gap-3">
                 <span>Min @Fmt.Dec(values.Min(v => v.Value), "0.##")</span>
@@ -80,7 +95,7 @@
                 <span class="@(violations > 0 ? "text-danger fw-bold" : string.Empty)">Grenzverletzungen @violations</span>
             </div>
         }
-    </div>
+    </section>
 }
 
 @code {
