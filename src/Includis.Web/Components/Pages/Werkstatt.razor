@@ -103,7 +103,7 @@
                 </div>
                 @if (status.LastCycleSeconds is { } c)
                 {
-                    <div class="mt-2 @(status.LastCycleWithinTolerance == false ? "text-danger fw-bold" : string.Empty)">@T("terminal.lastCycle"): @c.ToString("0.0") s</div>
+                    <div class="mt-2 @(status.LastCycleWithinTolerance == false ? "text-danger fw-bold" : string.Empty)">@T("terminal.lastCycle"): @Fmt.Dec(c, "0.0") s</div>
                 }
                 @if (status.Tool is { } t)
                 {

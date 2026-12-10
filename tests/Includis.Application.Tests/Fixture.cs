@@ -80,7 +80,7 @@ internal sealed class Fixture
         Data.SaveSettings(Data.Settings with { AlertRecipients = ["leitung@example.com"] });
 
         Orders = new OrderService(Data, Time);
-        Kpis = new KpiService(Data, Orders);
+        Kpis = new KpiService(Data, Orders, Time);
         Alerts = new AlertService(Data, Sender, Time);
         Tasks = new TaskService(Data, Time);
         Monitoring = new MonitoringService(Data, Tasks, Alerts, Orders);

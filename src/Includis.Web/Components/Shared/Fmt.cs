@@ -17,6 +17,9 @@ public static class Fmt
 
     public static string Number(long value) => value.ToString("N0", De);
 
+    /// <summary>Dezimalzahl in deutscher Schreibweise, z. B. <c>Dec(1234.5, "N1")</c> = „1.234,5“.</summary>
+    public static string Dec(double value, string format = "0.##") => value.ToString(format, De);
+
     public static string Local(DateTimeOffset? value, TimeZoneInfo? tz = null) =>
         value is { } v ? TimeZoneInfo.ConvertTime(v, tz ?? TimeZoneInfo.Local).ToString("dd.MM. HH:mm", De) : "–";
 

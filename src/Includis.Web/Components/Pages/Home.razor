@@ -54,7 +54,7 @@ else
                         @if (s.LastCycleSeconds is { } c)
                         {
                             <div class="small @(s.LastCycleWithinTolerance == false ? "text-danger fw-bold" : string.Empty)">
-                                Letzter Takt @c.ToString("0.0") s@(s.ActiveOrder is { } a ? $" (Soll {a.TargetCycle.TotalSeconds:0.0} s)" : string.Empty)
+                                Letzter Takt @Fmt.Dec(c, "0.0") s@(s.ActiveOrder is { } a ? $" (Soll {Fmt.Dec(a.TargetCycle.TotalSeconds, "0.0")} s)" : string.Empty)
                             </div>
                         }
                         @if (s.Tool is { } t && (t.Warning || t.Exceeded))

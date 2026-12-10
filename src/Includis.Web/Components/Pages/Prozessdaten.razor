@@ -41,7 +41,7 @@
     <div class="card p-3 mb-3">
         <div class="d-flex justify-content-between">
             <h2 class="h6 mb-2">@c.Name [@c.Unit]</h2>
-            <span class="small text-muted">Grenzen @(c.Min?.ToString("0.##") ?? "–") bis @(c.Max?.ToString("0.##") ?? "–")</span>
+            <span class="small text-muted">Grenzen @(c.Min is { } lo1 ? Fmt.Dec(lo1) : "–") bis @(c.Max is { } hi1 ? Fmt.Dec(hi1) : "–")</span>
         </div>
         @if (values.Count == 0)
         {
@@ -73,10 +73,10 @@
                 @((MarkupString)$"<text x=\"2\" y=\"24\" font-size=\"11\" fill=\"#555\">{hi:0.#}</text><text x=\"2\" y=\"172\" font-size=\"11\" fill=\"#555\">{lo:0.#}</text>")
             </svg>
             <div class="small d-flex gap-3">
-                <span>Min @values.Min(v => v.Value).ToString("0.##")</span>
-                <span>Max @values.Max(v => v.Value).ToString("0.##")</span>
-                <span>Ø @values.Average(v => v.Value).ToString("0.##")</span>
-                <span>Letzter Wert @values[^1].Value.ToString("0.##") (@Fmt.Local(values[^1].Timestamp))</span>
+                <span>Min @Fmt.Dec(values.Min(v => v.Value), "0.##")</span>
+                <span>Max @Fmt.Dec(values.Max(v => v.Value), "0.##")</span>
+                <span>Ø @Fmt.Dec(values.Average(v => v.Value), "0.##")</span>
+                <span>Letzter Wert @Fmt.Dec(values[^1].Value, "0.##") (@Fmt.Local(values[^1].Timestamp))</span>
                 <span class="@(violations > 0 ? "text-danger fw-bold" : string.Empty)">Grenzverletzungen @violations</span>
             </div>
         }

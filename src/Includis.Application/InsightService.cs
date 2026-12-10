@@ -24,15 +24,21 @@ public sealed class InsightService(IncludisData data, KpiService kpis, DowntimeS
     {
         var result = new List<Insight>();
         var current = kpis.Calculate(machineIds, period);
-        var references = Enumerable.Range(1, referencePeriods)
+        // Nur Vergleichszeiträume mit genug Daten (mindestens ein Viertel der aktuellen Laufzeit), sonst verzerren
+        // Zeiträume vor der Inbetriebnahme oder mit Betriebsruhe den Durchschnitt.
+        var minimum = current.ActualRunTime / 4;
+        var usable = Enumerable.Range(1, referencePeriods)
             .Select(i => new TimeInterval(period.Start - period.Duration * i, period.End - period.Duration * i))
+            .Select(r => (Interval: r, Result: kpis.Calculate(machineIds, r)))
+            .Where(r => r.Result.ActualRunTime > TimeSpan.Zero && r.Result.ActualRunTime >= minimum)
             .ToList();
-        var refResults = references.Select(r => kpis.Calculate(machineIds, r)).Where(r => r.ActualRunTime > TimeSpan.Zero).ToList();
+        var references = usable.Select(r => r.Interval).ToList();
+        var refResults = usable.Select(r => r.Result).ToList();
         var name = machineIds.Count == 1 ? data.Machines.Get(machineIds.First())?.Number ?? "Maschine" : $"{machineIds.Count} Maschinen";
 
         if (refResults.Count == 0)
         {
-            result.Add(new Insight(InsightLevel.Info, "Keine Vergleichsdaten", $"Für {name} gibt es in den {referencePeriods} Zeiträumen davor keine Laufzeit; Vergleiche sind noch nicht möglich."));
+            result.Add(new Insight(InsightLevel.Info, "Keine Vergleichsdaten", $"Für {name} gibt es in den {referencePeriods} gleich langen Zeiträumen davor zu wenig Laufzeit; Vergleiche sind noch nicht möglich."));
         }
         else
         {

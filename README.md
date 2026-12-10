@@ -28,6 +28,8 @@ dotnet run --project src/Includis.Web
 dotnet run --project src/Includis.EdgeCollector -- --Sink=Backend --Backend:ApiKey=dev-key-bitte-aendern --Simulator:TimeFactor=10
 ```
 
+Vorführdaten (fünf Wochen, vier Maschinen): Server einmal mit leerem Datenverzeichnis starten und beenden, dann `python tools/demodaten.py <Datenverzeichnis>` ausführen.
+
 Im Entwicklungsmodus: Anmeldung `admin` / `admin`, Werkstatt-Terminal mit RFID-Code `0001` oder Personalnummer `1001`.
 
 ## Stand der Meilensteine M1 bis M4

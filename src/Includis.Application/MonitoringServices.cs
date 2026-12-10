@@ -75,7 +75,7 @@ public sealed class MonitoringService(IncludisData data, TaskService tasks, Aler
 
         var (task, created) = tasks.Create(machine.Id, TaskKind.ProcessLimit,
             $"{machine.Number}: {channel.Name} außerhalb der Toleranz ({s.Value:0.##} {channel.Unit})",
-            $"Grenzen {channel.Min?.ToString("0.##") ?? "–"} bis {channel.Max?.ToString("0.##") ?? "–"} {channel.Unit}, gemessen {s.Timestamp:O}",
+            $"Grenzen {channel.Min?.ToString("0.##") ?? "–"} bis {channel.Max?.ToString("0.##") ?? "–"} {channel.Unit}, gemessen {TimeZoneInfo.ConvertTime(s.Timestamp, data.TimeZoneOf(machine)):dd.MM.yyyy HH:mm:ss}",
             $"process-{channel.Id}");
         if (created)
         {

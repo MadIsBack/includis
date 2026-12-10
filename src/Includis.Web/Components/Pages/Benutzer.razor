@@ -46,7 +46,7 @@
         @foreach (var a in Activities.All)
         {
             <tr>
-                <td>@a</td>
+                <td title="@a">@Activities.DisplayName(a)</td>
                 @foreach (var r in Data.Roles.All().OrderBy(r => r.Name))
                 {
                     <td class="text-center"><input class="form-check-input" type="checkbox" checked="@r.Activities.Contains(a)" @onchange="e => ToggleActivity(r, a, (bool)e.Value!)" /></td>

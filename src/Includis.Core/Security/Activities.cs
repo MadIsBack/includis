@@ -21,6 +21,26 @@ public static class Activities
     public const string ToolReset = "werkzeug.zuruecksetzen";
     public const string OrderImport = "auftrag.importieren";
 
+    /// <summary>Anzeigename einer Tätigkeit in der Oberfläche.</summary>
+    public static string DisplayName(string activity) => activity switch
+    {
+        OrderSetup => "Auftrag rüsten",
+        OrderStart => "Auftrag starten",
+        OrderInterrupt => "Auftrag unterbrechen",
+        OrderFinish => "Auftrag beenden",
+        OrderEdit => "Aufträge bearbeiten",
+        OrderImport => "Aufträge importieren",
+        ScrapBook => "Ausschuss und Gutmenge buchen",
+        DowntimeBook => "Stillstandsgründe buchen",
+        MasterDataEdit => "Stammdaten bearbeiten",
+        CalendarEdit => "Kalender bearbeiten",
+        ReportsView => "Auswertungen ansehen",
+        UsersManage => "Benutzer verwalten",
+        SettingsEdit => "Einstellungen bearbeiten",
+        ToolReset => "Werkzeugwechsel buchen",
+        _ => activity,
+    };
+
     public static IReadOnlyList<string> All { get; } =
     [
         OrderSetup, OrderStart, OrderInterrupt, OrderFinish, OrderEdit, OrderImport, ScrapBook, DowntimeBook,

@@ -12,8 +12,15 @@ public sealed record KpiRow(string Label, TimeInterval Period, MachineKpiResult 
 public sealed record OrderKpi(ProductionOrder Order, QuantityResult Quantities, MachineKpiResult? Times);
 
 /// <summary>Baut aus Rohdaten, Kalender und Buchungen die Eingaben der Kennzahlen-Bibliothek.</summary>
-public sealed class KpiService(IncludisData data, OrderService orders)
+public sealed class KpiService(IncludisData data, OrderService orders, TimeProvider time)
 {
+    /// <summary>Zeitraum auf „bis jetzt“ kürzen: Zukunft hat weder Laufzeit noch Plankapazität.</summary>
+    private TimeInterval? UpToNow(TimeInterval period)
+    {
+        var now = time.GetUtcNow();
+        return period.Start >= now ? null : period.End <= now ? period : new TimeInterval(period.Start, now);
+    }
+
     public MachineKpiResult Calculate(Guid machineId, TimeInterval period) =>
         KpiCalculator.Calculate(BuildInput(machineId, period, orderFilter: null));
 
@@ -25,6 +32,12 @@ public sealed class KpiService(IncludisData data, OrderService orders)
     public IReadOnlyList<KpiRow> ByShift(Guid machineId, TimeInterval period)
     {
         var machine = Machine(machineId);
+        if (UpToNow(period) is not { } clamped)
+        {
+            return [];
+        }
+
+        period = clamped;
         return [.. data.CalendarOf(machine).GetShifts(period)
             .Select(s => new KpiRow($"{s.ProductionDay:dd.MM.yyyy} {s.ShiftName}", s.Interval, Calculate(machineId, s.Interval)))];
     }
@@ -33,6 +46,12 @@ public sealed class KpiService(IncludisData data, OrderService orders)
     public IReadOnlyList<KpiRow> ByPeriod(IReadOnlyCollection<Guid> machineIds, TimeInterval period, Granularity granularity)
     {
         var first = Machine(machineIds.First());
+        if (UpToNow(period) is not { } clamped)
+        {
+            return [];
+        }
+
+        period = clamped;
         var calendar = data.CalendarOf(first);
         var tz = data.TimeZoneOf(first);
         var rows = new List<KpiRow>();
@@ -107,6 +126,7 @@ public sealed class KpiService(IncludisData data, OrderService orders)
     public MachineKpiInput BuildInput(Guid machineId, TimeInterval period, Guid? orderFilter)
     {
         var machine = Machine(machineId);
+        period = UpToNow(period) ?? new TimeInterval(period.Start, period.Start);
         var planned = data.CalendarOf(machine).GetPlannedIntervals(period);
 
         var signals = data.Signals.Read(machineId, period);

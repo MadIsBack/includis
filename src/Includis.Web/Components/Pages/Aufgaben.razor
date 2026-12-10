@@ -55,10 +55,10 @@
             <tr>
                 <td>@s.Machine.Number</td>
                 <td>@s.Plan.Name</td>
-                <td>@s.Plan.Interval.ToString("0.##") @MaintenanceService.Unit(s.Plan.Basis)</td>
+                <td>@Fmt.Dec(s.Plan.Interval, "0.##") @MaintenanceService.Unit(s.Plan.Basis)</td>
                 <td>
                     <div class="progress" role="progressbar" aria-valuenow="@((int)(s.Share * 100))" aria-valuemin="0" aria-valuemax="100">
-                        <div class="progress-bar bg-@(s.Due ? "danger" : s.Warning ? "warning" : "success")" style="width: @(Math.Min(100, (int)(s.Share * 100)))%">@s.Used.ToString("0.#")</div>
+                        <div class="progress-bar bg-@(s.Due ? "danger" : s.Warning ? "warning" : "success")" style="width: @(Math.Min(100, (int)(s.Share * 100)))%">@Fmt.Dec(s.Used, "0.#")</div>
                     </div>
                 </td>
                 <td>@Fmt.Local(s.Plan.LastDoneAt)</td>

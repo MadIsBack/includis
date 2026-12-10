@@ -34,9 +34,9 @@
 @if (total is not null)
 {
     <div class="d-flex flex-wrap gap-2 mb-3">
-        <span class="badge fs-6 text-bg-primary">Gesamt @total.TotalKwh.ToString("N1") kWh</span>
-        <span class="badge fs-6 text-bg-light">Produktion @total.ProductiveKwh.ToString("N1") kWh</span>
-        <span class="badge fs-6 text-bg-warning">Stillstand @total.StandbyKwh.ToString("N1") kWh (@Fmt.Percent(total.TotalKwh > 0 ? total.StandbyKwh / total.TotalKwh : null))</span>
+        <span class="badge fs-6 text-bg-primary">Gesamt @Fmt.Dec(total.TotalKwh, "N1") kWh</span>
+        <span class="badge fs-6 text-bg-light">Produktion @Fmt.Dec(total.ProductiveKwh, "N1") kWh</span>
+        <span class="badge fs-6 text-bg-warning">Stillstand @Fmt.Dec(total.StandbyKwh, "N1") kWh (@Fmt.Percent(total.TotalKwh > 0 ? total.StandbyKwh / total.TotalKwh : null))</span>
         <span class="badge fs-6 text-bg-light">@(total.KwhPerGoodPart is { } tk ? $"{tk * 1000:N1} Wh je Gutteil" : "– je Gutteil")</span>
     </div>
 
@@ -48,11 +48,11 @@
                 var max = Math.Max(0.001, rows.Max(x => x.Result.TotalKwh));
                 <tr>
                     <td>@r.Label</td>
-                    <td class="text-end">@r.Result.TotalKwh.ToString("N1")</td>
-                    <td class="text-end">@r.Result.ProductiveKwh.ToString("N1")</td>
-                    <td class="text-end">@r.Result.StandbyKwh.ToString("N1")</td>
+                    <td class="text-end">@Fmt.Dec(r.Result.TotalKwh, "N1")</td>
+                    <td class="text-end">@Fmt.Dec(r.Result.ProductiveKwh, "N1")</td>
+                    <td class="text-end">@Fmt.Dec(r.Result.StandbyKwh, "N1")</td>
                     <td class="text-end">@Fmt.Number(r.Result.Good)</td>
-                    <td class="text-end">@(r.Result.KwhPerGoodPart is { } rk ? (rk * 1000).ToString("N1") : "–")</td>
+                    <td class="text-end">@(r.Result.KwhPerGoodPart is { } rk ? Fmt.Dec((rk * 1000), "N1") : "–")</td>
                     <td>
                         <div class="d-flex" style="height: 10px">
                             <div class="bg-primary" style="width: @((int)(r.Result.ProductiveKwh / max * 100))%"></div>

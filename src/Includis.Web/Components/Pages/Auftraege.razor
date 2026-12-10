@@ -79,7 +79,7 @@
                 <td>@Data.Machines.Get(o.MachineId)?.Number</td>
                 <td>@Fmt.Status(o.Status)</td>
                 <td class="text-end">@Fmt.Number(o.TargetQuantity)</td>
-                <td class="text-end">@o.TargetCycle.TotalSeconds.ToString("0.##")</td>
+                <td class="text-end">@Fmt.Dec(o.TargetCycle.TotalSeconds, "0.##")</td>
                 <td>@(o.DueDate?.ToString("dd.MM.yyyy"))</td>
                 <td>@(o.Source == OrderSource.Erp ? "ERP" : "manuell")</td>
                 <td class="text-end">
