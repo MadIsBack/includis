@@ -1,0 +1,29 @@
+﻿<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="">INCLUDIS 10.1</a>
+    </div>
+</div>
+
+<input type="checkbox" title="Navigationsmenü" class="navbar-toggler" />
+
+<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+    <nav class="nav flex-column">
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Start
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="kennzahlen">
+                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Kennzahlen
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="werkstatt">
+                <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Werkstatt
+            </NavLink>
+        </div>
+    </nav>
+</div>

@@ -1,0 +1,45 @@
+@page "/werkstatt"
+@rendermode InteractiveServer
+@using Includis.Core.Domain
+
+<PageTitle>Werkstatt – INCLUDIS 10.1</PageTitle>
+
+<h1>Werkstatt-Terminal</h1>
+
+<p class="text-muted">Entwurf: Bedienablauf ohne Datenbank. Statuswechsel folgen den erlaubten Übergängen.</p>
+
+<div class="card p-3" style="max-width: 32rem">
+    <div class="mb-2"><strong>Maschine</strong> M01 · <strong>Auftrag</strong> 4711</div>
+    <div class="mb-3">Status: <span class="badge text-bg-secondary fs-6">@StatusText(status)</span></div>
+
+    <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-lg btn-outline-primary" disabled="@(!Can(OrderStatus.Setup))" @onclick="() => Go(OrderStatus.Setup)">Rüsten</button>
+        <button class="btn btn-lg btn-success" disabled="@(!Can(OrderStatus.Production))" @onclick="() => Go(OrderStatus.Production)">Starten</button>
+        <button class="btn btn-lg btn-warning" disabled="@(!Can(OrderStatus.Interrupted))" @onclick="() => Go(OrderStatus.Interrupted)">Unterbrechen</button>
+        <button class="btn btn-lg btn-danger" disabled="@(!Can(OrderStatus.Finished))" @onclick="() => Go(OrderStatus.Finished)">Beenden</button>
+    </div>
+</div>
+
+@code {
+    private OrderStatus status = OrderStatus.Created;
+
+    private bool Can(OrderStatus target) => OrderTransitions.IsAllowed(status, target);
+
+    private void Go(OrderStatus target)
+    {
+        if (Can(target))
+        {
+            status = target;
+        }
+    }
+
+    private static string StatusText(OrderStatus s) => s switch
+    {
+        OrderStatus.Created => "Angelegt",
+        OrderStatus.Setup => "Rüsten",
+        OrderStatus.Production => "Produktion",
+        OrderStatus.Interrupted => "Unterbrochen",
+        OrderStatus.Finished => "Beendet",
+        _ => s.ToString(),
+    };
+}

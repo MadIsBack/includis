@@ -1,0 +1,66 @@
+@page "/kennzahlen"
+@using Includis.Calendar
+@using Includis.Core.Domain
+@using Includis.Core.Time
+@using Includis.Kpi
+
+<PageTitle>Kennzahlen – INCLUDIS 10.1</PageTitle>
+
+<h1>Kennzahlen</h1>
+
+<p>
+    Beispiel: Frühschicht 06:00–14:00 im Standard-Schichtmodell. Die Maschine läuft 4 h,
+    steht 2 h für geplantes Rüsten und 2 h ungeplant. 1.000 Takte mit Multiplikator 2,
+    Soll-Takt 12 s, 40 Teile Ausschuss.
+</p>
+
+<table class="table table-sm w-auto">
+    <tbody>
+        <tr><th>Gesamtzeit</th><td>@Hours(result.TotalTime)</td></tr>
+        <tr><th>Plankapazität (Werkskalender)</th><td>@Hours(result.PlannedCapacity)</td></tr>
+        <tr><th>Geplante Stillstände</th><td>@Hours(result.PlannedDowntime)</td></tr>
+        <tr><th>Soll-Laufzeit</th><td>@Hours(result.TargetRunTime)</td></tr>
+        <tr><th>Ist-Laufzeit</th><td>@Hours(result.ActualRunTime)</td></tr>
+        <tr><th>Ungebuchter Stillstand</th><td>@Hours(result.UnbookedDowntime)</td></tr>
+        <tr><th>Produziert / Gut / Ausschuss</th><td>@result.Produced / @result.Good / @result.Scrap</td></tr>
+        <tr><th>Maschinenverfügbarkeit</th><td>@Percent(result.MachineAvailability)</td></tr>
+        <tr><th>Effektive Verfügbarkeit</th><td>@Percent(result.EffectiveAvailability)</td></tr>
+        <tr><th>Leistung</th><td>@Percent(result.Performance)</td></tr>
+        <tr><th>Qualität</th><td>@Percent(result.Quality)</td></tr>
+        <tr><th>OEE</th><td><strong>@Percent(result.Oee)</strong></td></tr>
+        <tr><th>Auslastung</th><td>@Percent(result.Utilization)</td></tr>
+    </tbody>
+</table>
+
+@code {
+    private MachineKpiResult result = default!;
+
+    protected override void OnInitialized()
+    {
+        var berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+        var calendar = new ProductionCalendar(ShiftModel.Standard, berlin);
+        var shift = calendar.GetShifts(Window(6, 14)).Single(s => s.ShiftName.StartsWith("Schicht 1"));
+
+        var setup = new DowntimeReason(Guid.NewGuid(), "RUE", "Rüsten", DowntimeStatus.Planned);
+
+        result = KpiCalculator.Calculate(new MachineKpiInput(
+            shift.Interval,
+            shift.PlannedIntervals,
+            [Window(6, 10)],
+            [new DowntimeBooking(Window(10, 12), setup.Id)],
+            new Dictionary<Guid, DowntimeReason> { [setup.Id] = setup },
+            [new ProductionSlice(new OrderQuantities(1000, 2, TimeSpan.FromSeconds(12), 5000) { BookedScrap = 40 })]));
+
+        TimeInterval Window(int fromHour, int toHour)
+        {
+            var day = new DateTime(2026, 12, 10);
+            return new TimeInterval(
+                new DateTimeOffset(day.AddHours(fromHour), berlin.GetUtcOffset(day)),
+                new DateTimeOffset(day.AddHours(toHour), berlin.GetUtcOffset(day)));
+        }
+    }
+
+    private static string Hours(TimeSpan t) => $"{t.TotalHours:0.##} h";
+
+    private static string Percent(double? v) => v is { } x ? $"{x:P1}" : "–";
+}
