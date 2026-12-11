@@ -1,0 +1,324 @@
+@page "/laufzeiten"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject IncludisData Data
+@inject OrderService Orders
+@inject DowntimeService Downtimes
+@inject GroupService Groups
+@inject ReasonService Reasons
+@inject TimeProvider Time
+
+<PageTitle>Laufzeiten – INCLUDIS 10.1</PageTitle>
+
+@* Laufzeiten aller Arbeitsplätze auf einen Blick (Zeitstrahl je Maschine). Stillstände werden hier angeklickt
+   und gebucht, auch mehrere auf einmal. Farben nach ISA-101: grau = normal, gelb = Stillstand mit Grund,
+   rot = ohne Grund. *@
+<PageHeader Title="Laufzeiten" Description="Lauf- und Stillstandszeiten aller Arbeitsplätze im Zeitstrahl. Stillstände anklicken (auch mehrere) und rechts den Grund buchen.">
+    <Actions>
+        <div style="min-width: 240px"><MachineSelect @bind-Value="selection" OnChanged="Load" /></div>
+        <div class="btn-group" role="group" aria-label="Zeitraum">
+            @foreach (var (key, label) in Windows)
+            {
+                <button class="btn btn-outline-secondary" style="@(window == key ? "background: var(--brand-bg); border-color: var(--brand); color: var(--brand)" : string.Empty)" @onclick="() => SetWindow(key)">@label</button>
+            }
+        </div>
+    </Actions>
+</PageHeader>
+
+@if (message is not null)
+{
+    <div class="alert alert-@(isError ? "danger" : "success") mb-3">@message</div>
+}
+
+<div class="runtime-layout">
+    <section class="surface">
+        <div class="surface-header">
+            <h2>@WindowLabel</h2>
+            <span class="legend">
+                <span><i style="background: #6e6e6e"></i>läuft</span>
+                <span><i style="background: #b4b4b4"></i>geplanter Stillstand</span>
+                <span><i style="background: #e0b000"></i>Stillstand mit Grund</span>
+                <span><i style="background: var(--danger)"></i>ohne Grund</span>
+                <span><i style="background: repeating-linear-gradient(45deg,#fff,#fff 2px,#e6e6e6 2px,#e6e6e6 4px); border: 1px solid #d1d1d1"></i>keine Planzeit</span>
+            </span>
+        </div>
+
+        <div class="rt-grid">
+            <div></div>
+            <div class="rt-axis">
+                @foreach (var t in Ticks())
+                {
+                    <span style="left: @X(t)%">@Local(t)</span>
+                }
+            </div>
+            @foreach (var row in rows)
+            {
+                var m = row.Machine;
+                <div class="rt-label">
+                    <strong>@m.Number</strong> <span class="caption">@m.Name</span>
+                    <div class="caption">@Fmt.Percent(row.RunShare) Laufzeit · @row.Unbooked ohne Grund</div>
+                </div>
+                <div class="rt-track">
+                    @foreach (var off in row.OffPlan)
+                    {
+                        <span class="rt-off" style="left: @X(off.Start)%; width: @W(off)%"></span>
+                    }
+                    @foreach (var run in row.Running)
+                    {
+                        <span class="rt-run" style="left: @X(run.Start)%; width: @W(run)%"></span>
+                    }
+                    @foreach (var stop in row.Stops.Where(s => !s.IsShortStop))
+                    {
+                        var key = Key(m.Id, stop);
+                        var kind = stop.Reason is null || stop.Reason.IsUnbookedDefault ? "unbooked" : stop.Reason.Status == DowntimeStatus.Planned ? "planned" : "booked";
+                        var tip = $"{m.Number}: {Local(stop.Interval.Start)}–{Local(stop.Interval.End)} · {Fmt.Minutes(stop.Interval.Duration)} · {stop.Reason?.Name ?? "ohne Grund"}";
+                        <button class="rt-stop @kind @(selected.ContainsKey(key) ? "selected" : string.Empty)" title="@tip" aria-label="@tip" aria-pressed="@selected.ContainsKey(key)"
+                                style="left: @X(stop.Interval.Start)%; width: @W(stop.Interval)%" @onclick="() => Toggle(m, stop)"></button>
+                    }
+                    <span class="rt-now" style="left: @X(now)%"></span>
+                </div>
+            }
+        </div>
+        @if (rows.Count == 0)
+        {
+            <div class="empty"><strong>Keine Arbeitsplätze</strong>in dieser Auswahl.</div>
+        }
+    </section>
+
+    <aside class="surface rt-booking">
+        <h2>Stillstände buchen</h2>
+        @if (selected.Count == 0)
+        {
+            <p class="text-muted">Einen oder mehrere Stillstände im Zeitstrahl anklicken. Rote Balken haben noch keinen Grund.</p>
+            <button class="btn btn-outline-secondary w-100" disabled="@(UnbookedCount == 0)" @onclick="SelectAllUnbooked">Alle ohne Grund auswählen (@UnbookedCount)</button>
+        }
+        else
+        {
+            var total = selected.Values.Aggregate(TimeSpan.Zero, (a, s) => a + s.Stop.Interval.Duration);
+            <p><strong>@selected.Count Stillstand@(selected.Count == 1 ? string.Empty : "e")</strong>, zusammen @Fmt.Minutes(total)</p>
+            <ul class="list-unstyled small mb-3" style="max-height: 160px; overflow: auto">
+                @foreach (var s in selected.Values.OrderBy(s => s.Machine.Number).ThenBy(s => s.Stop.Interval.Start))
+                {
+                    <li>@s.Machine.Number · @Local(s.Stop.Interval.Start)–@Local(s.Stop.Interval.End) · @(s.Stop.Reason?.Name ?? "ohne Grund")</li>
+                }
+            </ul>
+            @if (!canBook)
+            {
+                <div class="alert alert-warning">Zum Buchen fehlt die Berechtigung „Stillstandsgründe buchen“.</div>
+            }
+            else
+            {
+                var reasons = CommonReasons();
+                @if (reasons.Count == 0)
+                {
+                    <div class="alert alert-warning">Für diese Auswahl gibt es keinen gemeinsamen Grund. Bitte Maschinen getrennt buchen.</div>
+                }
+                @foreach (var g in reasons.GroupBy(r => r.Category ?? string.Empty).OrderBy(g => g.Key))
+                {
+                    @if (g.Key.Length > 0) { <div class="caption mt-2 mb-1">@g.Key</div> }
+                    <div class="rt-reasons">
+                        @foreach (var r in g)
+                        {
+                            <button class="btn btn-outline-secondary" @onclick="() => Book(r.Id)">@r.Name @if (r.Status == DowntimeStatus.Planned) { <span class="tag">geplant</span> }</button>
+                        }
+                    </div>
+                }
+            }
+            <button class="btn btn-subtle mt-3" @onclick="() => selected.Clear()">Auswahl aufheben</button>
+        }
+    </aside>
+</div>
+
+@code {
+    private sealed record Row(Machine Machine, IReadOnlyList<TimeInterval> Running, IReadOnlyList<StopInfo> Stops, IReadOnlyList<TimeInterval> OffPlan, double? RunShare, int Unbooked);
+
+    private sealed record Pick(Machine Machine, StopInfo Stop);
+
+    private static readonly (string Key, string Label)[] Windows = [("shift", "Schicht"), ("today", "Heute"), ("24h", "24 Stunden"), ("yesterday", "Gestern")];
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private string selection = "*";
+    private string window = "24h";
+    private DateTimeOffset from;
+    private DateTimeOffset to;
+    private DateTimeOffset now;
+    private List<Row> rows = [];
+    private readonly Dictionary<string, Pick> selected = [];
+    private TimeZoneInfo tz = TimeZoneInfo.Local;
+    private bool canBook;
+    private Guid? userId;
+    private string? message;
+    private bool isError;
+    private Timer? timer;
+
+    private string WindowLabel => $"{TimeZoneInfo.ConvertTime(from, tz):dd.MM. HH:mm} – {TimeZoneInfo.ConvertTime(to, tz):dd.MM. HH:mm}";
+
+    private int UnbookedCount => rows.Sum(r => r.Stops.Count(s => !s.IsShortStop && (s.Reason is null || s.Reason.IsUnbookedDefault)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        canBook = user.HasClaim(ClaimNames.Activity, Activities.DowntimeBook);
+        userId = Fmt.UserId(user);
+        Load();
+        timer = new Timer(_ => InvokeAsync(() =>
+        {
+            Load();
+            StateHasChanged();
+        }), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    public void Dispose() => timer?.Dispose();
+
+    private void SetWindow(string key)
+    {
+        window = key;
+        selected.Clear();
+        Load();
+    }
+
+    private void Load()
+    {
+        now = Time.GetUtcNow();
+        var machines = MachineSelect.Resolve(selection, Data, Groups);
+        var first = machines.FirstOrDefault() ?? Data.Machines.All().FirstOrDefault();
+        if (first is null)
+        {
+            rows = [];
+            return;
+        }
+
+        tz = Data.TimeZoneOf(first);
+        var calendar = Data.CalendarOf(first);
+        var today = calendar.GetProductionDay(now);
+        var dayStart = calendar.Model.ProductionDayStart;
+        DateTimeOffset At(DateOnly d)
+        {
+            var local = d.ToDateTime(dayStart);
+            return new DateTimeOffset(local, tz.GetUtcOffset(local));
+        }
+
+        (from, to) = window switch
+        {
+            "shift" => calendar.GetShifts(new TimeInterval(now.AddHours(-12), now.AddHours(1))).FirstOrDefault(s => s.Interval.Contains(now)) is { } s
+                ? (s.Interval.Start, s.Interval.End)
+                : (now.AddHours(-8), now),
+            "24h" => (now.AddHours(-24), now),
+            "yesterday" => (At(today.AddDays(-1)), At(today)),
+            _ => (At(today), At(today.AddDays(1))),
+        };
+
+        var shown = new TimeInterval(from, to < now ? to : now);
+        rows = [.. machines.Select(m =>
+        {
+            var running = Orders.RunningIntervals(m, shown);
+            var stops = m.Kind == WorkplaceKind.Manual ? [] : Downtimes.Stops(m.Id, shown);
+            var planned = Data.CalendarOf(m).GetPlannedIntervals(shown);
+            var off = IntervalSet.Subtract([shown], planned);
+            var plannedTime = IntervalSet.TotalDuration(planned);
+            var share = plannedTime > TimeSpan.Zero ? IntervalSet.TotalDuration(IntervalSet.Intersect(running, planned)) / plannedTime : (double?)null;
+            return new Row(m, running, stops, off, share, stops.Count(x => !x.IsShortStop && (x.Reason is null || x.Reason.IsUnbookedDefault)));
+        })];
+
+        // Auswahl auf die neu berechneten Stillstände abbilden.
+        foreach (var key in selected.Keys.ToList())
+        {
+            var p = selected[key];
+            var fresh = rows.FirstOrDefault(r => r.Machine.Id == p.Machine.Id)?.Stops.FirstOrDefault(s => s.Interval.Start == p.Stop.Interval.Start);
+            if (fresh is null)
+            {
+                selected.Remove(key);
+            }
+            else
+            {
+                selected[key] = p with { Stop = fresh };
+            }
+        }
+    }
+
+    private static string Key(Guid machineId, StopInfo stop) => $"{machineId:N}-{stop.Interval.Start.UtcTicks}";
+
+    private void Toggle(Machine m, StopInfo stop)
+    {
+        var key = Key(m.Id, stop);
+        if (!selected.Remove(key))
+        {
+            selected[key] = new Pick(m, stop);
+        }
+
+        message = null;
+    }
+
+    private void SelectAllUnbooked()
+    {
+        foreach (var r in rows)
+        {
+            foreach (var s in r.Stops.Where(s => !s.IsShortStop && (s.Reason is null || s.Reason.IsUnbookedDefault)))
+            {
+                selected[Key(r.Machine.Id, s)] = new Pick(r.Machine, s);
+            }
+        }
+    }
+
+    /// <summary>Gründe, die an allen ausgewählten Maschinen gelten.</summary>
+    private List<DowntimeReason> CommonReasons()
+    {
+        var machineIds = selected.Values.Select(s => s.Machine.Id).Distinct().ToList();
+        IEnumerable<DowntimeReason>? common = null;
+        foreach (var id in machineIds)
+        {
+            var list = Reasons.DowntimeReasonsFor(id);
+            common = common is null ? list : common.Where(r => list.Any(x => x.Id == r.Id)).ToList();
+        }
+
+        return [.. common ?? []];
+    }
+
+    private void Book(Guid reasonId)
+    {
+        try
+        {
+            foreach (var p in selected.Values)
+            {
+                Downtimes.Assign(p.Machine.Id, p.Stop.Interval, reasonId, userId);
+            }
+
+            message = $"{selected.Count} Stillstand{(selected.Count == 1 ? string.Empty : "e")} gebucht: {Data.DowntimeReasons.Get(reasonId)?.Name}.";
+            isError = false;
+            selected.Clear();
+            Load();
+        }
+        catch (IncludisException ex)
+        {
+            message = ex.Message;
+            isError = true;
+        }
+    }
+
+    private IEnumerable<DateTimeOffset> Ticks()
+    {
+        var hours = (to - from).TotalHours <= 9 ? 1 : 2;
+        var local = TimeZoneInfo.ConvertTime(from, tz);
+        var t = from.AddMinutes(-local.Minute).AddSeconds(-local.Second);
+        if (t < from)
+        {
+            t = t.AddHours(1);
+        }
+
+        for (; t <= to; t = t.AddHours(hours))
+        {
+            yield return t;
+        }
+    }
+
+    private string Local(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, tz).ToString("HH:mm");
+
+    private string X(DateTimeOffset t) =>
+        Math.Clamp((t - from).TotalSeconds / (to - from).TotalSeconds * 100, 0, 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+    private string W(TimeInterval i) =>
+        Math.Max(0.25, ((i.End < to ? i.End : to) - (i.Start > from ? i.Start : from)).TotalSeconds / (to - from).TotalSeconds * 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+}

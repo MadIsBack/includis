@@ -15,7 +15,9 @@ public sealed record SignalDto(DateTimeOffset Timestamp, SignalKind Kind, double
 
 public sealed record SignalBatch(string Machine, List<SignalDto> Signals);
 
-public sealed record TransitionRequest(OrderStatus Status, string? Rfid, Guid? ReasonId, string? PersonnelNumber = null);
+public sealed record QuantityRequest(string Machine, long Quantity, string? Rfid = null, string? PersonnelNumber = null);
+
+public sealed record TransitionRequest(OrderStatus Status, string? Rfid, Guid? ReasonId, string? PersonnelNumber = null, string? Machine = null);
 
 public sealed record AssignStopRequest(DateTimeOffset Start, DateTimeOffset End, Guid ReasonId, string? Rfid, string? PersonnelNumber = null);
 
@@ -98,7 +100,7 @@ public static class ApiEndpoints
                 .Where(o => machine is null || d.Machines.Get(o.MachineId)?.Number == machine)
                 .Where(o => status is null || o.Status == status)
                 .OrderBy(o => o.Number));
-        api.MapPost("/orders", (ProductionOrder order, OrderService s) => s.Create(order with { Id = order.Id == Guid.Empty ? Guid.NewGuid() : order.Id }));
+        api.MapPost("/orders", (ProductionOrder order, OrderService s, SpecService specs) => s.Create(order with { Id = order.Id == Guid.Empty ? Guid.NewGuid() : order.Id }, specs));
         api.MapGet("/orders/{id:guid}/kpi", (Guid id, KpiService k) => k.ForOrder(id));
         api.MapPost("/orders/{id:guid}/transition", (Guid id, TransitionRequest req, HttpContext http, IncludisData d, OrderService s, AccessService a) =>
         {
@@ -117,7 +119,7 @@ public static class ApiEndpoints
                 _ => Activities.OrderFinish,
             };
             return Allowed(http, a, user, activity, order.PlantId)
-                ? Results.Ok(s.Transition(id, req.Status, user?.Id, req.ReasonId))
+                ? Results.Ok(s.Transition(id, req.Status, user?.Id, req.ReasonId, req.Machine is { } mn ? d.MachineByNumber(mn)?.Id : null))
                 : Results.Forbid();
         });
         api.MapPost("/orders/{id:guid}/scrap", (Guid id, ScrapRequest req, HttpContext http, IncludisData d, OrderService s, AccessService a) =>
@@ -128,12 +130,21 @@ public static class ApiEndpoints
                 : Allowed(http, a, user, Activities.ScrapBook, order.PlantId) ? Results.Ok(s.BookScrap(id, req.Quantity, req.ReasonId, user?.Id))
                 : Results.Forbid();
         });
-        api.MapPost("/orders/import", async (HttpRequest request, Guid? plant, IncludisData d, OrderService s) =>
+        api.MapPost("/orders/{id:guid}/quantity", (Guid id, QuantityRequest req, HttpContext http, IncludisData d, OrderService s, AccessService a) =>
+        {
+            var order = d.Orders.Get(id);
+            var machine = d.MachineByNumber(req.Machine);
+            var user = Actor(http, a, req.Rfid, req.PersonnelNumber);
+            return order is null || machine is null ? Results.NotFound()
+                : Allowed(http, a, user, Activities.ScrapBook, order.PlantId) ? Results.Ok(s.BookQuantity(id, machine.Id, req.Quantity, user?.Id))
+                : Results.Forbid();
+        });
+        api.MapPost("/orders/import", async (HttpRequest request, Guid? plant, IncludisData d, OrderService s, SpecService specs) =>
         {
             using var reader = new StreamReader(request.Body, Encoding.UTF8);
             var csv = await reader.ReadToEndAsync();
             var plantId = plant ?? d.Plants.All().First().Id;
-            return Results.Ok(s.ImportCsv(csv, plantId));
+            return Results.Ok(s.ImportCsv(csv, plantId, specs));
         });
 
         // Aufgaben (BDA-Jobs) und Wartung
@@ -253,7 +264,16 @@ public static class ApiEndpoints
             return [.. all.Where(m => numbers.Contains(m.Number, StringComparer.OrdinalIgnoreCase))];
         }
 
-        return string.IsNullOrWhiteSpace(group) ? all : [.. all.Where(m => string.Equals(m.Group, group, StringComparison.OrdinalIgnoreCase))];
+        if (string.IsNullOrWhiteSpace(group))
+        {
+            return all;
+        }
+
+        // Gruppe über Namen (inklusive Untergruppen); gleiche Namen in mehreren Zweigen werden zusammengefasst.
+        var groups = new GroupService(d);
+        var ids = d.Groups.All().Where(g => string.Equals(g.Name, group.Trim(), StringComparison.OrdinalIgnoreCase))
+            .SelectMany(g => groups.MachinesOf(g.Id)).Select(m => m.Id).ToHashSet();
+        return [.. all.Where(m => ids.Contains(m.Id))];
     }
 
     /// <summary>Zeitraum aus der Anfrage; ohne Angabe der laufende Produktionstag bis jetzt.</summary>
@@ -276,8 +296,8 @@ public static class ApiEndpoints
     }
 
     private static User? Actor(HttpContext http, AccessService access, string? rfid, string? personnelNumber = null) =>
-        rfid is not null ? access.TerminalLogin(TerminalLoginMethod.Badge, rfid)
-        : personnelNumber is not null ? access.TerminalLogin(TerminalLoginMethod.PersonnelNumber, personnelNumber)
+        rfid is not null ? access.ByRfid(rfid)
+        : personnelNumber is not null ? access.ByPersonnelNumber(personnelNumber)
         : Guid.TryParse(http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? new User(id, string.Empty, string.Empty)
         : null;
 

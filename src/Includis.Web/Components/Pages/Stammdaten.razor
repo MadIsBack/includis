@@ -2,11 +2,12 @@
 @attribute [Authorize(Policy = Activities.MasterDataEdit)]
 @rendermode InteractiveServer
 @inject IncludisData Data
+@inject GroupService Groups
 
 <PageTitle>Stammdaten – INCLUDIS 10.1</PageTitle>
 
-<PageHeader Title="Maschinen und Artikel" Description="Werke, Maschinen, Werkzeuge, Artikel sowie Stillstands- und Ausschussgründe. Änderungen gelten sofort.">
-    <Actions><a class="btn btn-outline-secondary" href="stammdaten/erweitert">Kanäle, Etiketten, Import</a></Actions>
+<PageHeader Title="Arbeitsplätze und Artikel" Description="Werke, Maschinen und Handarbeitsplätze, Werkzeuge, Artikel sowie Stillstands- und Ausschussgründe je Maschine oder Gruppe. Änderungen gelten sofort.">
+    <Actions><a class="btn btn-outline-secondary" href="stammdaten/gruppen">Gruppen</a><a class="btn btn-outline-secondary" href="stammdaten/fertigungsdaten">Fertigungsdaten</a></Actions>
 </PageHeader>
 
 <ul class="nav nav-tabs mb-3">
@@ -23,17 +24,18 @@
 
 @switch (tab)
 {
-    case "Maschinen":
+    case "Arbeitsplätze":
         <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle">
-            <thead><tr><th>Nummer</th><th>Name</th><th>Gruppe</th><th>Werk</th><th>Kurzstillstand [s]</th><th>Toleranz −/+ [%]</th><th>Signalquelle</th><th></th></tr></thead>
+            <thead><tr><th>Nummer</th><th>Name</th><th>Art</th><th>Gruppen</th><th>Werk</th><th>Kurzstillstand [s]</th><th>Toleranz −/+ [%]</th><th>Signalquelle</th><th></th></tr></thead>
             <tbody>
                 @foreach (var m in machines)
                 {
                     <tr>
                         <td><input class="form-control form-control-sm" @bind="m.Number" /></td>
                         <td><input class="form-control form-control-sm" @bind="m.Name" /></td>
-                        <td><input class="form-control form-control-sm" @bind="m.Group" /></td>
+                        <td><select class="form-select form-select-sm" @bind="m.Kind"><option value="@WorkplaceKind.Machine">Maschine</option><option value="@WorkplaceKind.Manual">Handarbeitsplatz</option></select></td>
+                        <td class="caption" style="max-width: 200px">@string.Join(", ", Groups.Tree().Where(n => n.Group.MachineIds.Contains(m.Id)).Select(n => n.Group.Name))</td>
                         <td><select class="form-select form-select-sm" @bind="m.PlantId">@foreach (var p in Data.Plants.All()) { <option value="@p.Id">@p.Name</option> }</select></td>
                         <td><input class="form-control form-control-sm" type="number" @bind="m.ShortStopSeconds" /></td>
                         <td class="d-flex gap-1"><input class="form-control form-control-sm" type="number" @bind="m.TolMinus" /><input class="form-control form-control-sm" type="number" @bind="m.TolPlus" /></td>
@@ -44,7 +46,7 @@
             </tbody>
         </table>
         </div></section>
-        <button class="btn btn-outline-primary" @onclick="AddMachine">Maschine hinzufügen</button>
+        <button class="btn btn-outline-primary" @onclick="AddMachine">Arbeitsplatz hinzufügen</button> <span class="caption ms-2">Gruppen werden unter <a href="stammdaten/gruppen">Gruppen</a> zusammengestellt.</span>
         break;
 
     case "Werkzeuge":
@@ -90,10 +92,10 @@
         break;
 
     case "Stillstandsgründe":
-        <p class="text-muted small">„Geplant“ rechnet den Stillstand aus der Soll-Laufzeit heraus; „ungeplant“ senkt die Verfügbarkeit. Die Einstellung gilt für alle Maschinen.</p>
+        <p class="text-muted small">„Geplant“ rechnet den Stillstand aus der Soll-Laufzeit heraus; „ungeplant“ senkt die Verfügbarkeit – diese Einstellung gilt für alle Maschinen. „Gilt für“ legt fest, an welchen Maschinen oder Gruppen der Grund zur Auswahl steht.</p>
         <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle">
-            <thead><tr><th>Kürzel</th><th>Name</th><th>Kategorie</th><th>Geplant</th><th>Auftragsmangel</th><th>Rüsten</th><th>Standard ungebucht</th><th></th></tr></thead>
+            <thead><tr><th>Kürzel</th><th>Name</th><th>Kategorie</th><th>Geplant</th><th>Auftragsmangel</th><th>Rüsten</th><th>Standard ungebucht</th><th>Gilt für</th><th></th></tr></thead>
             <tbody>
                 @foreach (var r in reasons)
                 {
@@ -105,6 +107,7 @@
                         <td><input class="form-check-input" type="checkbox" @bind="r.OrderShortage" /></td>
                         <td><input class="form-check-input" type="checkbox" @bind="r.Setup" /></td>
                         <td><input class="form-check-input" type="checkbox" @bind="r.UnbookedDefault" /></td>
+                        <td><ScopeEditor MachineIds="r.MachineIds" GroupIds="r.GroupIds" /></td>
                         <td><button class="btn btn-sm btn-success" @onclick="() => SaveReason(r)">Speichern</button></td>
                     </tr>
                 }
@@ -117,13 +120,14 @@
     case "Ausschussgründe":
         <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle">
-            <thead><tr><th>Kürzel</th><th>Name</th><th></th></tr></thead>
+            <thead><tr><th>Kürzel</th><th>Name</th><th>Gilt für</th><th></th></tr></thead>
             <tbody>
                 @foreach (var r in scrapReasons)
                 {
                     <tr>
                         <td><input class="form-control form-control-sm" @bind="r.Code" /></td>
                         <td><input class="form-control form-control-sm" @bind="r.Name" /></td>
+                        <td><ScopeEditor MachineIds="r.MachineIds" GroupIds="r.GroupIds" /></td>
                         <td><button class="btn btn-sm btn-success" @onclick="() => SaveScrap(r)">Speichern</button></td>
                     </tr>
                 }
@@ -155,16 +159,16 @@
 }
 
 @code {
-    private readonly string[] tabs = ["Maschinen", "Werkzeuge", "Artikel", "Stillstandsgründe", "Ausschussgründe", "Werke"];
-    private string tab = "Maschinen";
+    private readonly string[] tabs = ["Arbeitsplätze", "Werkzeuge", "Artikel", "Stillstandsgründe", "Ausschussgründe", "Werke"];
+    private string tab = "Arbeitsplätze";
     private string? message;
     private bool isError;
 
-    private sealed class MachineRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public string? Group { get; set; } public Guid PlantId { get; set; } public int ShortStopSeconds { get; set; } = 60; public double TolMinus { get; set; } = 10; public double TolPlus { get; set; } = 10; public string? Source { get; set; } public Guid? CalendarId; }
+    private sealed class MachineRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public WorkplaceKind Kind { get; set; } public Guid PlantId { get; set; } public int ShortStopSeconds { get; set; } = 60; public double TolMinus { get; set; } = 10; public double TolPlus { get; set; } = 10; public string? Source { get; set; } public Guid? CalendarId; }
     private sealed class ToolRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public int Multiplier { get; set; } = 1; public long? Life { get; set; } public double WarnPercent { get; set; } = 90; public long Strokes; public Guid PlantId; }
     private sealed class ArticleRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public string? Cycle { get; set; } public Guid PlantId; }
-    private sealed class ReasonRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Category { get; set; } public bool Planned { get; set; } public bool OrderShortage { get; set; } public bool Setup { get; set; } public bool UnbookedDefault { get; set; } }
-    private sealed class ScrapRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; }
+    private sealed class ReasonRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Category { get; set; } public bool Planned { get; set; } public bool OrderShortage { get; set; } public bool Setup { get; set; } public bool UnbookedDefault { get; set; } public List<Guid> MachineIds = []; public List<Guid> GroupIds = []; }
+    private sealed class ScrapRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public List<Guid> MachineIds = []; public List<Guid> GroupIds = []; }
     private sealed class PlantRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string TimeZone { get; set; } = "Europe/Berlin"; }
 
     private List<MachineRow> machines = [];
@@ -180,7 +184,7 @@
     {
         machines = [.. Data.Machines.All().OrderBy(m => m.Number).Select(m => new MachineRow
         {
-            Id = m.Id, Number = m.Number, Name = m.Name, Group = m.Group, PlantId = m.PlantId, ShortStopSeconds = (int)m.ShortStopThreshold.TotalSeconds,
+            Id = m.Id, Number = m.Number, Name = m.Name, Kind = m.Kind, PlantId = m.PlantId, ShortStopSeconds = (int)m.ShortStopThreshold.TotalSeconds,
             TolMinus = m.CycleToleranceMinusPercent, TolPlus = m.CycleTolerancePlusPercent, Source = m.SignalSource, CalendarId = m.CalendarId,
         })];
         tools = [.. Data.Tools.All().OrderBy(t => t.Number).Select(t => new ToolRow
@@ -193,9 +197,9 @@
         })];
         reasons = [.. Data.DowntimeReasons.All().OrderBy(r => r.Category).ThenBy(r => r.Name).Select(r => new ReasonRow
         {
-            Id = r.Id, Code = r.Code, Name = r.Name, Category = r.Category, Planned = r.Status == DowntimeStatus.Planned, OrderShortage = r.IsOrderShortage, Setup = r.IsSetup, UnbookedDefault = r.IsUnbookedDefault,
+            Id = r.Id, Code = r.Code, Name = r.Name, Category = r.Category, Planned = r.Status == DowntimeStatus.Planned, OrderShortage = r.IsOrderShortage, Setup = r.IsSetup, UnbookedDefault = r.IsUnbookedDefault, MachineIds = [.. r.MachineIds], GroupIds = [.. r.GroupIds],
         })];
-        scrapReasons = [.. Data.ScrapReasons.All().OrderBy(r => r.Name).Select(r => new ScrapRow { Id = r.Id, Code = r.Code, Name = r.Name })];
+        scrapReasons = [.. Data.ScrapReasons.All().OrderBy(r => r.Name).Select(r => new ScrapRow { Id = r.Id, Code = r.Code, Name = r.Name, MachineIds = [.. r.MachineIds], GroupIds = [.. r.GroupIds] })];
         plants = [.. Data.Plants.All().Select(p => new PlantRow { Id = p.Id, Code = p.Code, Name = p.Name, TimeZone = p.TimeZoneId })];
     }
 
@@ -211,7 +215,7 @@
 
         Data.Machines.Save(new Machine(m.Id, m.PlantId, m.Number.Trim(), m.Name)
         {
-            Group = string.IsNullOrWhiteSpace(m.Group) ? null : m.Group,
+            Kind = m.Kind,
             ShortStopThreshold = TimeSpan.FromSeconds(Math.Max(0, m.ShortStopSeconds)),
             CycleToleranceMinusPercent = m.TolMinus,
             CycleTolerancePlusPercent = m.TolPlus,
@@ -256,13 +260,14 @@
         Data.DowntimeReasons.Save(new DowntimeReason(r.Id, r.Code, r.Name, r.Planned ? DowntimeStatus.Planned : DowntimeStatus.Unplanned)
         {
             Category = r.Category, IsOrderShortage = r.OrderShortage, IsSetup = r.Setup, IsUnbookedDefault = r.UnbookedDefault,
+            MachineIds = [.. r.MachineIds], GroupIds = [.. r.GroupIds],
         });
         Show("Gespeichert. Kennzahlen werden mit der neuen Einstellung berechnet, auch rückwirkend.");
     }
 
     private void SaveScrap(ScrapRow r)
     {
-        Data.ScrapReasons.Save(new ScrapReason(r.Id, r.Code, r.Name));
+        Data.ScrapReasons.Save(new ScrapReason(r.Id, r.Code, r.Name) { MachineIds = [.. r.MachineIds], GroupIds = [.. r.GroupIds] });
         Show("Gespeichert.");
     }
 

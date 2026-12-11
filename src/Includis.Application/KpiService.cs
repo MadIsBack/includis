@@ -88,35 +88,53 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
     {
         var order = data.Orders.Get(orderId) ?? throw new IncludisException("Den Auftrag gibt es nicht.");
         var segments = orders.Segments(orderId);
-        var strokes = 0L;
-        var setupStrokes = 0L;
-        foreach (var s in segments)
+        var workplaces = segments.Select(s => s.MachineId).Distinct().Select(id => data.Machines.Get(id)).OfType<Machine>().ToList();
+        var manual = workplaces.Count > 0 && workplaces.All(m => m.Kind == WorkplaceKind.Manual);
+        OrderQuantities quantities;
+        if (manual)
         {
-            var count = StrokesIn(order.MachineId, s.Interval);
-            if (s.Status == OrderStatus.Production)
+            // Handarbeitsplätze: gemeldete Teile aller Plätze, Soll-Zeit je Stück.
+            var parts = data.ProductionBookings.All().Where(b => b.OrderId == orderId).Sum(b => b.Quantity);
+            quantities = new OrderQuantities(parts, 1, order.TargetCycle / Math.Max(1, order.Multiplier), order.TargetQuantity)
             {
-                strokes += count;
-            }
-            else if (s.Status == OrderStatus.Setup)
+                BookedScrap = data.ScrapBookings.All().Where(b => b.OrderId == orderId).Sum(b => b.Quantity),
+                ReportedGood = order.ReportedGood,
+            };
+        }
+        else
+        {
+            var strokes = 0L;
+            var setupStrokes = 0L;
+            foreach (var s in segments)
             {
-                setupStrokes += count;
+                var count = StrokesIn(s.MachineId, s.Interval);
+                if (s.Status == OrderStatus.Production)
+                {
+                    strokes += count;
+                }
+                else if (s.Status == OrderStatus.Setup)
+                {
+                    setupStrokes += count;
+                }
             }
+
+            quantities = new OrderQuantities(strokes, order.Multiplier, order.TargetCycle, order.TargetQuantity)
+            {
+                BookedScrap = data.ScrapBookings.All().Where(b => b.OrderId == orderId).Sum(b => b.Quantity),
+                ReportedGood = order.ReportedGood,
+                SetupStrokes = setupStrokes,
+                TransferredSetupParts = Math.Min(order.TransferredSetupParts, setupStrokes * order.Multiplier),
+            };
         }
 
-        var quantities = new OrderQuantities(strokes, order.Multiplier, order.TargetCycle, order.TargetQuantity)
-        {
-            BookedScrap = data.ScrapBookings.All().Where(b => b.OrderId == orderId).Sum(b => b.Quantity),
-            ReportedGood = order.ReportedGood,
-            SetupStrokes = setupStrokes,
-            TransferredSetupParts = Math.Min(order.TransferredSetupParts, setupStrokes * order.Multiplier),
-        };
         var q = QuantityCalculator.Calculate(quantities, data.Settings.ScrapMode);
 
         MachineKpiResult? times = null;
         if (segments.Count > 0)
         {
-            var period = new TimeInterval(segments.Min(s => s.Interval.Start), segments.Max(s => s.Interval.End));
-            times = KpiCalculator.Calculate(BuildInput(order.MachineId, period, orderFilter: orderId));
+            // Über alle Arbeitsplätze, an denen der Auftrag lief (bei Handarbeitsplätzen mehrere).
+            times = KpiAggregate.Combine([.. segments.GroupBy(s => s.MachineId).Select(g =>
+                KpiCalculator.Calculate(BuildInput(g.Key, new TimeInterval(g.Min(s => s.Interval.Start), g.Max(s => s.Interval.End)), orderFilter: orderId)))]);
         }
 
         return new OrderKpi(order, q, times);
@@ -130,11 +148,11 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
         var planned = data.CalendarOf(machine).GetPlannedIntervals(period);
 
         var signals = data.Signals.Read(machineId, period);
-        var initial = data.Signals.LastBefore(machineId, SignalKind.Running, period.Start)?.Value > 0.5;
-        var running = SignalTimeline.BuildRunningIntervals(
-            signals.Where(s => s.Kind == SignalKind.Running).Select(s => new RunningSignal(s.Timestamp, s.Value > 0.5)),
-            period,
-            initial);
+        var running = orders.RunningIntervals(machine, period);
+        var manual = machine.Kind == WorkplaceKind.Manual;
+        var bookings = manual
+            ? data.ProductionBookings.All().Where(b => b.MachineId == machineId && period.Contains(b.Timestamp)).ToList()
+            : [];
 
         var reasons = data.DowntimeReasons.All().ToDictionary(r => r.Id);
         var segments = orders.SegmentsOnMachine(machineId, period);
@@ -165,11 +183,23 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
                 continue;
             }
 
-            var strokes = group.Where(s => s.Status == OrderStatus.Production).Sum(s => StrokesIn(machineId, s.Interval, signals));
-            var setupStrokes = group.Where(s => s.Status == OrderStatus.Setup).Sum(s => StrokesIn(machineId, s.Interval, signals));
             var scrap = data.ScrapBookings.All()
                 .Where(b => b.OrderId == order.Id && b.MachineId == machineId && period.Contains(b.Timestamp))
                 .Sum(b => b.Quantity);
+
+            if (manual)
+            {
+                // Handarbeitsplatz: gemeldete Stückzahl, Soll-Zeit je Stück = Soll-Takt / Multiplikator.
+                var parts = bookings.Where(b => b.OrderId == order.Id).Sum(b => b.Quantity);
+                production.Add(new ProductionSlice(new OrderQuantities(parts, 1, order.TargetCycle / Math.Max(1, order.Multiplier), order.TargetQuantity)
+                {
+                    BookedScrap = scrap,
+                }));
+                continue;
+            }
+
+            var strokes = group.Where(s => s.Status == OrderStatus.Production).Sum(s => StrokesIn(machineId, s.Interval, signals));
+            var setupStrokes = group.Where(s => s.Status == OrderStatus.Setup).Sum(s => StrokesIn(machineId, s.Interval, signals));
 
             production.Add(new ProductionSlice(new OrderQuantities(strokes, order.Multiplier, order.TargetCycle, order.TargetQuantity)
             {

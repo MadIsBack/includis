@@ -5,15 +5,15 @@
 @inject MachineStatusService StatusService
 @inject MachineViewBuilder Views
 @inject IncludisData Data
+@inject GroupService Groups
 
 <PageTitle>Leitstand – INCLUDIS 10.1</PageTitle>
 
 <PageHeader Title="Leitstand" Description="Laufende Schicht, alle Maschinen. Farbe erscheint nur, wo etwas zu tun ist. Aktualisiert alle 10 Sekunden.">
     <Actions>
-        <div class="segmented" role="group" aria-label="Ansicht" style="min-width: 200px">
-            <button class="@(tiles ? "on" : string.Empty)" style="min-height: 32px; font-size: 14px" @onclick="() => tiles = true">Kacheln</button>
-            <button class="@(!tiles ? "on" : string.Empty)" style="min-height: 32px; font-size: 14px" @onclick="() => tiles = false">Liste</button>
-        </div>
+        <div style="min-width: 260px"><MachineSelect @bind-Value="selection" OnChanged="Load" /></div>
+        <a class="btn btn-outline-secondary" href="laufzeiten">Laufzeiten</a>
+        <a class="btn btn-outline-secondary" href="uebersicht">Als Tabelle</a>
     </Actions>
 </PageHeader>
 
@@ -48,12 +48,11 @@ else
         </div>
     </div>
 
-    @if (tiles)
     {
-        @foreach (var group in views.GroupBy(v => v.Status.Machine.Group ?? "Ohne Gruppe").OrderBy(g => g.Key))
+        @foreach (var group in views.GroupBy(v => displayGroup.GetValueOrDefault(v.Status.Machine.Id, (999, "Ohne Gruppe"))).OrderBy(g => g.Key.Item1))
         {
             <section class="hmi-group">
-                <h2>@group.Key</h2>
+                <h2>@group.Key.Item2</h2>
                 <div class="hmi-grid">
                     @foreach (var v in group)
                     {
@@ -110,47 +109,27 @@ else
             </section>
         }
     }
-    else
-    {
-        <div class="surface p-0">
-            <div class="table-wrap">
-                <table class="table">
-                    <thead>
-                        <tr><th>Maschine</th><th>Zustand</th><th>Seit</th><th>Auftrag</th><th class="num">OEE</th><th class="num">Verf.</th><th class="num">Leist.</th><th class="num">Qual.</th><th class="num">Teile</th><th style="width: 22%">Schicht</th><th>Hinweise</th></tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var v in views)
-                        {
-                            var s = v.Status;
-                            var k = s.CurrentShift;
-                            <tr>
-                                <td><strong>@s.Machine.Number</strong> <span class="caption">@s.Machine.Name</span></td>
-                                <td><span class="state @MachineView.Css(v.StateLevel)">@v.StateText</span></td>
-                                <td class="caption">@v.Since</td>
-                                <td>@s.ActiveOrder?.Number</td>
-                                <td class="num"><strong>@Fmt.Percent(k?.Oee)</strong></td>
-                                <td class="num">@Fmt.Percent(k?.EffectiveAvailability)</td>
-                                <td class="num">@Fmt.Percent(k?.Performance)</td>
-                                <td class="num">@Fmt.Percent(k?.Quality)</td>
-                                <td class="num">@Fmt.Number(k?.Produced ?? 0)</td>
-                                <td><ShiftTimeline Shift="v.Shift" Segments="v.Timeline" /></td>
-                                <td>@foreach (var i in v.Issues) { <div class="issue @MachineView.Css(i.Level)">@i.Text</div> }</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        </div>
     }
 }
 
 @code {
     private IReadOnlyList<MachineView>? views;
     private Timer? timer;
-    private bool tiles = true;
+    private string selection = "*";
+    private Dictionary<Guid, (int, string)> displayGroup = [];
 
-    private void Load() =>
-        views = Views.All(StatusService.All().OrderBy(s => s.Machine.Group).ThenBy(s => s.Machine.Number));
+    private void Load()
+    {
+        var tree = Groups.Tree();
+        displayGroup = Data.Machines.All().ToDictionary(m => m.Id, m =>
+        {
+            var i = tree.ToList().FindIndex(n => n.Group.MachineIds.Contains(m.Id));
+            return i < 0 ? (999, "Ohne Gruppe") : (i, tree[i].Path);
+        });
+        var ids = MachineSelect.Resolve(selection, Data, Groups).Select(m => m.Id).ToHashSet();
+        views = Views.All(StatusService.All().Where(s => ids.Contains(s.Machine.Id))
+            .OrderBy(s => displayGroup.GetValueOrDefault(s.Machine.Id, (999, string.Empty)).Item1).ThenBy(s => s.Machine.Number));
+    }
 
     protected override void OnInitialized()
     {

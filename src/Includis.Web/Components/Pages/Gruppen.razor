@@ -1,0 +1,169 @@
+@page "/stammdaten/gruppen"
+@attribute [Authorize(Policy = Activities.MasterDataEdit)]
+@rendermode InteractiveServer
+@inject IncludisData Data
+@inject GroupService Groups
+
+<PageTitle>Maschinengruppen – INCLUDIS 10.1</PageTitle>
+
+<PageHeader Title="Maschinengruppen" Description="Gruppen frei zusammenstellen und verschachteln, z. B. Werk › Halle › Pressen. Eine Maschine kann in mehreren Gruppen sein. Auswertungen, Gründe, Fertigungsdaten, Benachrichtigungen und Berichte können sich auf Gruppen beziehen; dabei zählen Untergruppen immer mit.">
+    <Actions>
+        <button class="btn btn-primary" @onclick="() => New(null)"><Icon Name="plus" /> Neue Gruppe</button>
+    </Actions>
+</PageHeader>
+
+@if (message is not null)
+{
+    <div class="alert alert-@(isError ? "danger" : "success") mb-3">@message</div>
+}
+
+<div class="grid-2" style="grid-template-columns: minmax(320px, 420px) 1fr">
+    <section class="surface">
+        <div class="surface-header"><h2>Gruppenbaum</h2></div>
+        @{ var tree = Groups.Tree(); }
+        @if (tree.Count == 0)
+        {
+            <div class="empty"><strong>Noch keine Gruppen</strong>Mit „Neue Gruppe“ beginnen.</div>
+        }
+        <ul class="list-unstyled mb-0 group-tree">
+            @foreach (var n in tree)
+            {
+                var count = Groups.MachinesOf(n.Group.Id).Count;
+                <li style="padding-left: @(n.Depth * 20)px">
+                    <button class="group-node @(editing?.Id == n.Group.Id ? "on" : string.Empty)" @onclick="() => Edit(n.Group)">
+                        <span>@(n.Depth > 0 ? "└ " : string.Empty)@n.Group.Name</span>
+                        <span class="caption">@count Arbeitsplatz@(count == 1 ? string.Empty : "e")</span>
+                    </button>
+                </li>
+            }
+        </ul>
+        @if (Ungrouped.Count > 0)
+        {
+            <div class="caption mt-3">Ohne Gruppe: @string.Join(", ", Ungrouped.Select(m => m.Number))</div>
+        }
+    </section>
+
+    @if (editing is not null)
+    {
+        <section class="surface">
+            <div class="surface-header"><h2>@(Data.Groups.Get(editing.Id) is null ? "Neue Gruppe" : editing.Name)</h2></div>
+            <div class="row g-3 mb-3">
+                <div class="col-md-5"><label class="form-label">Name</label><input class="form-control" @bind="editing.Name" /></div>
+                <div class="col-md-5">
+                    <label class="form-label">Übergeordnete Gruppe</label>
+                    <select class="form-select" @bind="editing.ParentId">
+                        <option value="@Guid.Empty">– oberste Ebene –</option>
+                        @foreach (var n in Groups.Tree().Where(n => n.Group.Id != editing.Id && !Groups.WithDescendants(editing.Id).Contains(n.Group.Id)))
+                        {
+                            <option value="@n.Group.Id">@n.Path</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2"><label class="form-label">Reihenfolge</label><input class="form-control" type="number" @bind="editing.SortOrder" /></div>
+            </div>
+            <label class="form-label">Direkt zugeordnete Arbeitsplätze</label>
+            <div class="machine-checks mb-2">
+                @foreach (var m in Data.Machines.All().OrderBy(m => m.Number))
+                {
+                    <label class="d-flex gap-2 align-items-center">
+                        <input type="checkbox" class="form-check-input m-0" checked="@editing.MachineIds.Contains(m.Id)" @onchange="e => Toggle(m.Id, e)" />
+                        <strong>@m.Number</strong> <span class="caption">@m.Name@(m.Kind == WorkplaceKind.Manual ? " · Hand" : string.Empty)</span>
+                    </label>
+                }
+            </div>
+            @if (Data.Groups.Get(editing.Id) is not null)
+            {
+                var inherited = Groups.MachinesOf(editing.Id).Where(m => !editing.MachineIds.Contains(m.Id)).ToList();
+                @if (inherited.Count > 0)
+                {
+                    <p class="caption">Über Untergruppen zusätzlich: @string.Join(", ", inherited.Select(m => m.Number))</p>
+                }
+            }
+            <div class="d-flex gap-2 mt-3">
+                <button class="btn btn-primary" @onclick="Save">Speichern</button>
+                @if (Data.Groups.Get(editing.Id) is not null)
+                {
+                    <button class="btn btn-outline-secondary" @onclick="() => New(editing.Id)">Untergruppe anlegen</button>
+                    <button class="btn btn-outline-danger ms-auto" @onclick="Delete">Löschen</button>
+                }
+            </div>
+        </section>
+    }
+    else
+    {
+        <section class="surface"><div class="empty"><strong>Gruppe wählen</strong>Links eine Gruppe anklicken oder eine neue anlegen.</div></section>
+    }
+</div>
+
+@code {
+    private sealed class Editing
+    {
+        public Guid Id;
+        public string Name { get; set; } = string.Empty;
+        public Guid ParentId { get; set; }
+        public int SortOrder { get; set; }
+        public List<Guid> MachineIds = [];
+        public Guid PlantId;
+    }
+
+    private Editing? editing;
+    private string? message;
+    private bool isError;
+
+    private List<Machine> Ungrouped
+    {
+        get
+        {
+            var grouped = Data.Groups.All().SelectMany(g => g.MachineIds).ToHashSet();
+            return [.. Data.Machines.All().Where(m => !grouped.Contains(m.Id)).OrderBy(m => m.Number)];
+        }
+    }
+
+    private void Edit(MachineGroup g) =>
+        editing = new Editing { Id = g.Id, Name = g.Name, ParentId = g.ParentId ?? Guid.Empty, SortOrder = g.SortOrder, MachineIds = [.. g.MachineIds], PlantId = g.PlantId };
+
+    private void New(Guid? parent) =>
+        editing = new Editing { Id = Guid.NewGuid(), ParentId = parent ?? Guid.Empty, PlantId = Data.Plants.All().Select(p => p.Id).FirstOrDefault() };
+
+    private void Toggle(Guid machineId, ChangeEventArgs e)
+    {
+        if (e.Value is true)
+        {
+            editing!.MachineIds.Add(machineId);
+        }
+        else
+        {
+            editing!.MachineIds.Remove(machineId);
+        }
+    }
+
+    private void Save()
+    {
+        try
+        {
+            var g = Groups.Save(new MachineGroup(editing!.Id, editing.PlantId, editing.Name.Trim())
+            {
+                ParentId = editing.ParentId == Guid.Empty ? null : editing.ParentId,
+                SortOrder = editing.SortOrder,
+                MachineIds = editing.MachineIds,
+            });
+            message = $"Gruppe „{g.Name}“ gespeichert.";
+            isError = false;
+            Edit(g);
+        }
+        catch (IncludisException ex)
+        {
+            message = ex.Message;
+            isError = true;
+        }
+    }
+
+    private void Delete()
+    {
+        var name = editing!.Name;
+        Groups.Delete(editing.Id);
+        editing = null;
+        message = $"Gruppe „{name}“ gelöscht. Untergruppen sind eine Ebene nach oben gerückt.";
+        isError = false;
+    }
+}

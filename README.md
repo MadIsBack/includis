@@ -38,9 +38,18 @@ Im Entwicklungsmodus: Anmeldung `admin` / `admin`, Werkstatt-Terminal mit RFID-C
 | --- | --- |
 | Stammdaten: Werke, Maschinen, Werkzeuge, Artikel, Stillstands- und Ausschussgründe | fertig |
 | Kalender mit Schichten, Pausen, Arbeitstagen, Ausnahmen | fertig |
-| Benutzer, Rollen, Tätigkeiten, Werke; Terminal-Anmeldung per Ausweis, Kennwort, Personalnummer oder ohne Anmeldung (einstellbar) | fertig |
+| Benutzer, Rollen, Tätigkeiten, Werke; Terminal-Anmeldung zentral eingestellt: Personalnummer, Ausweis (RFID), Kennwort oder ohne | fertig |
 | Leitstand mit Live-Status, Schicht-OEE, Taktzeittoleranz, Werkzeugwarnung | fertig |
-| Werkstatt-Terminal: Rüsten, Starten, Unterbrechen, Beenden, Gründe, Ausschuss, Gutmenge, Anfahrteile | fertig |
+| Werkstatt-Terminal für Full-HD-Touch ohne Seitenmenü: Rüsten, Starten, Unterbrechen, Beenden, Gründe, Ausschuss, Gutmenge, Anfahrteile | fertig |
+| Maschinengruppen beliebig zusammenstellbar, mit Hierarchie (Werk › Halle › Bereich) und freien Gruppen | fertig |
+| Fertigungsdaten je Kombination Artikel/Werkzeug/Maschine/Gruppe: Soll-Takt, Kavität, Rüstzeit, Prozessgrenzen | fertig |
+| Stillstands- und Ausschussgründe je Maschine oder Gruppe | fertig |
+| Handarbeitsplätze: Mengen melden, ein Auftrag an mehreren Plätzen zugleich | fertig |
+| Laufzeiten aller Maschinen grafisch, Stillstände dort buchen (auch mehrere zugleich) | fertig |
+| Maschinenübersicht als Tabelle mit Auftrag, Zustand, Fortschritt, Kennzahlen | fertig |
+| Benachrichtigungen per E-Mail, SMS, WhatsApp, Teams, Telegram, Push (ntfy), Webhook; Regeln je Anlass und Maschine; Protokoll | fertig, ohne Live-Test bei den Anbietern |
+| Berichte per E-Mail (OEE, Stillstände, Aufträge, Ausschuss, Energie) nach Zeitplan mit CSV-Anhang | fertig, ohne Live-Test |
+| Demodaten: 8 Maschinen, 2 Handarbeitsplätze, 35 Tage | fertig |
 | Aufträge: anlegen, CSV-Import aus dem ERP | fertig |
 | Auswertungen je Schicht, Tag, Woche, Monat; Maschine, Gruppe, Auftrag; Stillstandsgründe nach Dauer; CSV-Export | fertig |
 | Werkzeugstandzeiten mit E-Mail-Alarm; Alarm bei langem ungebuchtem Stillstand | fertig |

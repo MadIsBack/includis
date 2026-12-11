@@ -13,7 +13,7 @@ public class AiAndMcpTests
     {
         var data = IncludisDataFactory.InMemory();
         Seed.EnsureBaseData(data, "x", demo: true);
-        return new ServiceCollection().AddSingleton(data).AddSingleton(TimeProvider.System).BuildServiceProvider();
+        return new ServiceCollection().AddSingleton(data).AddSingleton<GroupService>().AddSingleton(TimeProvider.System).BuildServiceProvider();
     }
 
     [Fact]

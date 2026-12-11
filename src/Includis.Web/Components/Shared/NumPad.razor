@@ -1,0 +1,58 @@
+@* Zifferntastatur für Touch-Terminals (Personalnummer, Mengen). *@
+<div class="numpad" role="group" aria-label="Zifferntastatur">
+    <div class="numpad-display" aria-live="polite">@(Masked ? new string('•', Value.Length) : Value)&nbsp;</div>
+    <div class="numpad-keys">
+        @foreach (var k in new[] { "7", "8", "9", "4", "5", "6", "1", "2", "3" })
+        {
+            <button type="button" class="tbtn" @onclick="() => Add(k)">@k</button>
+        }
+        <button type="button" class="tbtn" aria-label="Löschen" @onclick="Clear">C</button>
+        <button type="button" class="tbtn" @onclick='() => Add("0")'>0</button>
+        <button type="button" class="tbtn" aria-label="Zurück" @onclick="Back">⌫</button>
+    </div>
+    @if (SubmitText is not null)
+    {
+        <button type="button" class="tbtn primary w-100 mt-2" disabled="@(Value.Length == 0)" @onclick="Submit">@SubmitText</button>
+    }
+</div>
+
+@code {
+    [Parameter] public string Value { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string? SubmitText { get; set; }
+    [Parameter] public EventCallback<string> OnSubmit { get; set; }
+    [Parameter] public bool Masked { get; set; }
+    [Parameter] public int MaxLength { get; set; } = 12;
+
+    private async Task Add(string digit)
+    {
+        if (Value.Length < MaxLength)
+        {
+            Value += digit;
+            await ValueChanged.InvokeAsync(Value);
+        }
+    }
+
+    private async Task Back()
+    {
+        if (Value.Length > 0)
+        {
+            Value = Value[..^1];
+            await ValueChanged.InvokeAsync(Value);
+        }
+    }
+
+    private async Task Clear()
+    {
+        Value = string.Empty;
+        await ValueChanged.InvokeAsync(Value);
+    }
+
+    private async Task Submit()
+    {
+        var v = Value;
+        Value = string.Empty;
+        await ValueChanged.InvokeAsync(Value);
+        await OnSubmit.InvokeAsync(v);
+    }
+}

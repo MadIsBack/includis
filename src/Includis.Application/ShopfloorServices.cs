@@ -29,9 +29,7 @@ public sealed class DowntimeService(IncludisData data, OrderService orders, Time
     {
         var machine = data.Machines.Get(machineId) ?? throw new IncludisException("Die Maschine gibt es nicht.");
         var planned = data.CalendarOf(machine).GetPlannedIntervals(period);
-        var signals = data.Signals.Read(machineId, period).Where(s => s.Kind == SignalKind.Running);
-        var initial = data.Signals.LastBefore(machineId, SignalKind.Running, period.Start)?.Value > 0.5;
-        var running = SignalTimeline.BuildRunningIntervals(signals.Select(s => new RunningSignal(s.Timestamp, s.Value > 0.5)), period, initial);
+        var running = orders.RunningIntervals(machine, period);
         var assignments = data.DowntimeAssignments.All()
             .Where(a => a.MachineId == machineId)
             .Select(a => (Interval: new TimeInterval(a.Start, a.End), a.ReasonId))
@@ -129,7 +127,7 @@ public sealed class SignalIngestService(IncludisData data, OrderService orders, 
         {
             var updated = tool with { StrokesSinceReset = tool.StrokesSinceReset + strokes };
             data.Tools.Save(updated);
-            alerts.OnToolStrokes(tool, updated);
+            alerts.OnToolStrokes(tool, updated, machine.Id);
         }
 
         return valid.Count;
@@ -143,7 +141,7 @@ public sealed class MachineStatusService(IncludisData data, OrderService orders,
     {
         var machine = data.Machines.Get(machineId) ?? throw new IncludisException("Die Maschine gibt es nicht.");
         var now = time.GetUtcNow();
-        var lastRun = data.Signals.LastBefore(machineId, SignalKind.Running, now.AddTicks(1));
+        var run = orders.RunningState(machine);
         var lastCycle = data.Signals.LastBefore(machineId, SignalKind.CycleTime, now.AddTicks(1));
         var order = orders.ActiveOrder(machineId);
 
@@ -163,7 +161,7 @@ public sealed class MachineStatusService(IncludisData data, OrderService orders,
 
         var tool = order?.ToolId is { } toolId && data.Tools.Get(toolId) is { } t ? tools.Status(t) : null;
 
-        return new MachineStatus(machine, lastRun?.Value > 0.5, lastRun?.Timestamp, order, lastCycle?.Value,
+        return new MachineStatus(machine, run.Running, run.Since, order, lastCycle?.Value,
             withinTolerance, current, shift?.ShiftName, tool);
     }
 

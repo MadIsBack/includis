@@ -1,0 +1,61 @@
+@inject IncludisData Data
+@inject GroupService Groups
+
+@* Zuordnung zu Maschinen und Gruppen (inkl. Untergruppen). Nichts gewählt = gilt für alle. *@
+<div class="scope-editor">
+    <button type="button" class="btn btn-sm btn-subtle text-start" style="color: var(--n-fg1)" @onclick="() => open = !open" aria-expanded="@open">
+        <span class="@(MachineIds.Count == 0 && GroupIds.Count == 0 ? "text-muted" : string.Empty)">@Summary</span> <span aria-hidden="true">▾</span>
+    </button>
+    @if (open)
+    {
+        <div class="scope-panel">
+            <div>
+                <div class="caption mb-1">Gruppen (mit Untergruppen)</div>
+                @foreach (var n in Groups.Tree())
+                {
+                    <label class="d-flex gap-2 align-items-center" style="padding-left: @(n.Depth * 16)px">
+                        <input type="checkbox" class="form-check-input m-0" checked="@GroupIds.Contains(n.Group.Id)" @onchange="e => Toggle(GroupIds, n.Group.Id, e)" /> @n.Group.Name
+                    </label>
+                }
+            </div>
+            <div>
+                <div class="caption mb-1">Arbeitsplätze</div>
+                @foreach (var m in Data.Machines.All().OrderBy(m => m.Number))
+                {
+                    <label class="d-flex gap-2 align-items-center">
+                        <input type="checkbox" class="form-check-input m-0" checked="@MachineIds.Contains(m.Id)" @onchange="e => Toggle(MachineIds, m.Id, e)" /> @m.Number <span class="caption">@m.Name</span>
+                    </label>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public List<Guid> MachineIds { get; set; } = [];
+    [Parameter] public List<Guid> GroupIds { get; set; } = [];
+    [Parameter] public EventCallback OnChange { get; set; }
+
+    private bool open;
+
+    private string Summary => MachineIds.Count == 0 && GroupIds.Count == 0
+        ? "alle Arbeitsplätze"
+        : string.Join(", ", GroupIds.Select(g => Data.Groups.Get(g)?.Name ?? "?").Concat(MachineIds.Select(m => Data.Machines.Get(m)?.Number ?? "?")));
+
+    private async Task Toggle(List<Guid> list, Guid id, ChangeEventArgs e)
+    {
+        if (e.Value is true)
+        {
+            if (!list.Contains(id))
+            {
+                list.Add(id);
+            }
+        }
+        else
+        {
+            list.Remove(id);
+        }
+
+        await OnChange.InvokeAsync();
+    }
+}

@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @inject IncludisData Data
 @inject OrderService Orders
+@inject SpecService Specs
 @inject KpiService Kpis
 @inject AccessService Access
 
@@ -53,15 +54,20 @@
                     @foreach (var t in Data.Tools.All().OrderBy(t => t.Number)) { <option value="@t.Id">@t.Number · @t.Name (×@t.Multiplier)</option> }
                 </select></div>
             <div class="col-md-2"><label class="form-label">Sollmenge</label><input class="form-control" type="number" @bind="editQuantity" /></div>
-            <div class="col-md-2"><label class="form-label">Soll-Takt [s]</label><input class="form-control" @bind="editCycle" /></div>
-            <div class="col-md-2"><label class="form-label">Multiplikator</label><input class="form-control" type="number" min="1" @bind="editMultiplier" /></div>
+            <div class="col-md-2"><label class="form-label">Soll-Takt [s]</label><input class="form-control" placeholder="aus Fertigungsdaten" @bind="editCycle" /></div>
+            <div class="col-md-2"><label class="form-label">Multiplikator</label><input class="form-control" type="number" min="0" title="0 = aus Fertigungsdaten" @bind="editMultiplier" /></div>
             <div class="col-md-3"><label class="form-label">Termin</label><input class="form-control" type="date" @bind="editDue" /></div>
             <div class="col-md-3 d-flex align-items-end gap-2">
                 <button class="btn btn-success" @onclick="Save">Speichern</button>
                 <button class="btn btn-link" @onclick="() => editing = null">Abbrechen</button>
             </div>
         </div>
-        <div class="form-text">Solllaufzeit = Sollmenge × Soll-Takt / Multiplikator = @Fmt.Hours(QuantityCalculator.TargetRunTime(editQuantity, TimeSpan.FromSeconds(Fmt.ParseDouble(editCycle)), Math.Max(1, editMultiplier)))</div>
+        @{
+            var spec = editMachine == Guid.Empty ? null : Specs.Resolve(editArticle == Guid.Empty ? null : editArticle, editTool == Guid.Empty ? null : editTool, editMachine);
+            var cyc = string.IsNullOrWhiteSpace(editCycle) ? spec?.TargetCycle ?? TimeSpan.Zero : TimeSpan.FromSeconds(Fmt.ParseDouble(editCycle));
+            var mult = editMultiplier >= 1 ? editMultiplier : spec?.Multiplier ?? 1;
+        }
+        <div class="form-text">Leer bzw. 0 = aus den Fertigungsdaten (hier: Takt @(spec?.TargetCycle is { } sc ? Fmt.Dec(sc.TotalSeconds, "0.##") + " s" : "–"), Kavität @(spec?.Multiplier ?? 1)). Solllaufzeit = Sollmenge × Soll-Takt / Multiplikator = @Fmt.Hours(QuantityCalculator.TargetRunTime(editQuantity, cyc, Math.Max(1, mult)))</div>
     </div>
 }
 
@@ -162,8 +168,8 @@
         editMachine = Data.Machines.All().OrderBy(m => m.Number).Select(m => m.Id).FirstOrDefault();
         editTool = Guid.Empty;
         editQuantity = 1000;
-        editCycle = "10";
-        editMultiplier = 1;
+        editCycle = string.Empty;
+        editMultiplier = 0;
         editDue = null;
         return new ProductionOrder(Guid.NewGuid(), Guid.Empty, string.Empty, Guid.Empty, Guid.Empty, 0, TimeSpan.Zero, 1);
     }
@@ -201,10 +207,11 @@
                 MachineId = machine.Id,
                 ToolId = editTool == Guid.Empty ? null : editTool,
                 TargetQuantity = editQuantity,
-                TargetCycle = TimeSpan.FromSeconds(Fmt.ParseDouble(editCycle)),
+                // Leer gelassene Werte (0) kommen aus den Fertigungsdaten.
+                TargetCycle = string.IsNullOrWhiteSpace(editCycle) ? TimeSpan.Zero : TimeSpan.FromSeconds(Fmt.ParseDouble(editCycle)),
                 Multiplier = editMultiplier,
                 DueDate = editDue is { } d ? new DateTimeOffset(d) : null,
-            });
+            }, Specs);
             editing = null;
             Show("Auftrag gespeichert.", false);
         }
@@ -219,7 +226,7 @@
         using var reader = new StreamReader(e.File.OpenReadStream(5_000_000));
         var csv = await reader.ReadToEndAsync();
         var plant = Data.Plants.All().First();
-        var result = Orders.ImportCsv(csv, plant.Id);
+        var result = Orders.ImportCsv(csv, plant.Id, Specs);
         Show($"Import: {result.Created} neu, {result.Updated} aktualisiert. {string.Join(" ", result.Errors)}", result.Errors.Count > 0);
     }
 

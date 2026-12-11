@@ -160,5 +160,12 @@ public sealed class ErpFeedbackService
 
     public void MarkSent(ErpFeedback f) => _data.ErpFeedbacks.Save(f with { State = FeedbackState.Sent, SentAt = _time.GetUtcNow(), LastError = null });
 
-    public void MarkFailed(ErpFeedback f, string error) => _data.ErpFeedbacks.Save(f with { State = FeedbackState.Failed, Attempts = f.Attempts + 1, LastError = error });
+    /// <summary>Wird bei einer fehlgeschlagenen Rückmeldung ausgelöst (für Benachrichtigungen).</summary>
+    public event Action<ErpFeedback, string>? Failed;
+
+    public void MarkFailed(ErpFeedback f, string error)
+    {
+        _data.ErpFeedbacks.Save(f with { State = FeedbackState.Failed, Attempts = f.Attempts + 1, LastError = error });
+        Failed?.Invoke(f, error);
+    }
 }

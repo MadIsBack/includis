@@ -1,17 +1,15 @@
-using System.Collections.Concurrent;
 using Includis.Core.Domain;
 
 namespace Includis.Application;
 
 /// <summary>
-/// Alarme per E-Mail: Werkzeug erreicht Warnschwelle bzw. Standmenge, Stillstand bleibt zu lange ungebucht.
+/// Erkennt Anlässe für Benachrichtigungen (Werkzeug, ungebuchter Stillstand, Aufgaben, Auftragsende) und gibt sie
+/// an den <see cref="NotificationService"/> weiter, der nach Regeln per E-Mail, SMS, WhatsApp usw. verteilt.
 /// Jeder Anlass wird nur einmal gemeldet.
 /// </summary>
-public sealed class AlertService(IncludisData data, INotificationSender sender, TimeProvider time)
+public sealed class AlertService(IncludisData data, NotificationService notifications, TimeProvider time)
 {
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _sent = new();
-
-    public void OnToolStrokes(Tool before, Tool after)
+    public void OnToolStrokes(Tool before, Tool after, Guid? machineId = null)
     {
         if (after.ToolLifeStrokes is not > 0)
         {
@@ -22,12 +20,12 @@ public sealed class AlertService(IncludisData data, INotificationSender sender, 
         var warnAt = (long)(life * after.ToolLifeWarningShare);
         if (before.StrokesSinceReset < life && after.StrokesSinceReset >= life)
         {
-            Notify($"tool-exceeded-{after.Id}-{life}", $"Werkzeug {after.Number}: Standmenge erreicht",
+            Notify($"tool-exceeded-{after.Id}-{life}", NotificationEvent.ToolLifeExceeded, machineId, $"Werkzeug {after.Number}: Standmenge erreicht",
                 $"Werkzeug {after.Number} ({after.Name}) hat {after.StrokesSinceReset} von {life} Hüben erreicht.");
         }
         else if (before.StrokesSinceReset < warnAt && after.StrokesSinceReset >= warnAt)
         {
-            Notify($"tool-warning-{after.Id}-{warnAt}", $"Werkzeug {after.Number}: Standmenge bald erreicht",
+            Notify($"tool-warning-{after.Id}-{warnAt}", NotificationEvent.ToolLifeWarning, machineId, $"Werkzeug {after.Number}: Standmenge bald erreicht",
                 $"Werkzeug {after.Number} ({after.Name}) steht bei {after.StrokesSinceReset} von {life} Hüben.");
         }
     }
@@ -48,24 +46,43 @@ public sealed class AlertService(IncludisData data, INotificationSender sender, 
             {
                 if (stop.Interval.Duration >= TimeSpan.FromMinutes(minutes) && stop.Interval.End >= now.AddMinutes(-2))
                 {
-                    Notify($"unbooked-{machine.Id}-{stop.Interval.Start:O}", $"Maschine {machine.Number}: Stillstand ohne Grund",
-                        $"Maschine {machine.Number} steht seit {stop.Interval.Start.ToLocalTime():HH:mm} Uhr ({(int)stop.Interval.Duration.TotalMinutes} min) ohne gebuchten Grund.");
+                    var since = TimeZoneInfo.ConvertTime(stop.Interval.Start, data.TimeZoneOf(machine));
+                    Notify($"unbooked-{machine.Id}-{stop.Interval.Start:O}", NotificationEvent.UnbookedDowntime, machine.Id, $"{machine.Number}: Stillstand ohne Grund",
+                        $"{machine.Number} ({machine.Name}) steht seit {since:HH:mm} Uhr ({(int)stop.Interval.Duration.TotalMinutes} min) ohne gebuchten Grund.");
                 }
             }
         }
     }
 
-    /// <summary>Meldet eine neue Aufgabe (Prozessgrenze, Taktzeit, Wartung) per E-Mail.</summary>
-    public void NotifyTask(ShopfloorTask task) => Notify($"task-{task.Id}", task.Title, task.Details ?? task.Title);
-
-    private void Notify(string key, string subject, string body)
+    /// <summary>Meldet eine neue Aufgabe (Prozessgrenze, Taktzeit, Wartung, manuell).</summary>
+    public void NotifyTask(ShopfloorTask task)
     {
-        var recipients = data.Settings.AlertRecipients;
-        if (recipients.Count == 0 || !_sent.TryAdd(key, time.GetUtcNow()))
+        var ev = task.Kind switch
         {
-            return;
-        }
-
-        _ = sender.SendAsync(recipients, subject, body, CancellationToken.None);
+            TaskKind.ProcessLimit => NotificationEvent.ProcessLimit,
+            TaskKind.CycleTolerance => NotificationEvent.CycleTolerance,
+            TaskKind.Maintenance => NotificationEvent.MaintenanceDue,
+            TaskKind.ToolLife => NotificationEvent.ToolLifeWarning,
+            _ => NotificationEvent.ManualTask,
+        };
+        Notify($"task-{task.Id}", ev, task.MachineId, task.Title, task.Details ?? task.Title);
     }
+
+    /// <summary>Meldet das Ende eines Auftrags.</summary>
+    public void OnOrderFinished(ProductionOrder order)
+    {
+        var article = data.Articles.Get(order.ArticleId);
+        Notify($"order-finished-{order.Id}", NotificationEvent.OrderFinished, order.MachineId, $"Auftrag {order.Number} beendet",
+            $"Auftrag {order.Number} ({article?.Number} {article?.Name}) ist beendet. Sollmenge {order.TargetQuantity:N0}.");
+    }
+
+    /// <summary>Meldet eine fehlgeschlagene ERP-Rückmeldung.</summary>
+    public void OnErpFeedbackFailed(ErpFeedback feedback, string error)
+    {
+        var order = data.Orders.Get(feedback.OrderId);
+        Notify($"erp-failed-{feedback.Id}", NotificationEvent.ErpFeedbackFailed, order?.MachineId, $"ERP-Rückmeldung Auftrag {order?.Number} fehlgeschlagen", error);
+    }
+
+    private void Notify(string key, NotificationEvent ev, Guid? machineId, string subject, string body) =>
+        notifications.Publish(key, new Notification(ev, machineId, subject, body));
 }

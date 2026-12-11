@@ -57,7 +57,20 @@ public static class ServiceSetup
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton(_ => IncludisDataFactory.Files(dataDirectory));
-        builder.Services.AddSingleton<INotificationSender>(_ => new SmtpNotificationSender(options.Smtp));
+        builder.Services.AddSingleton<IMailSender>(_ => new SmtpMailSender(options.Smtp));
+        builder.Services.AddSingleton(_ => new NotifyHttp(new HttpClient()));
+        builder.Services.AddSingleton<INotificationTransport, EmailTransport>();
+        builder.Services.AddSingleton<INotificationTransport, SmsTransport>();
+        builder.Services.AddSingleton<INotificationTransport, WhatsAppTransport>();
+        builder.Services.AddSingleton<INotificationTransport, TeamsTransport>();
+        builder.Services.AddSingleton<INotificationTransport, TelegramTransport>();
+        builder.Services.AddSingleton<INotificationTransport, PushTransport>();
+        builder.Services.AddSingleton<INotificationTransport, WebhookTransport>();
+        builder.Services.AddSingleton<NotificationService>();
+        builder.Services.AddSingleton<ReportService>();
+        builder.Services.AddSingleton<GroupService>();
+        builder.Services.AddSingleton<SpecService>();
+        builder.Services.AddSingleton<ReasonService>();
         builder.Services.AddSingleton<OrderService>();
         builder.Services.AddSingleton<KpiService>();
         builder.Services.AddSingleton<Components.Shared.MachineViewBuilder>();
@@ -120,8 +133,11 @@ public static class ServiceSetup
         var data = app.Services.GetRequiredService<IncludisData>();
         var password = Seed.EnsureBaseData(data, options.AdminPassword, options.DemoData);
 
-        // Muss beim Start erzeugt werden, damit beendete Aufträge an das ERP gemeldet werden.
-        app.Services.GetRequiredService<ErpFeedbackService>();
+        // Beim Start verdrahten: beendete Aufträge ans ERP melden und benachrichtigen, ERP-Fehler melden.
+        var erp = app.Services.GetRequiredService<ErpFeedbackService>();
+        var alerts = app.Services.GetRequiredService<AlertService>();
+        app.Services.GetRequiredService<OrderService>().Finished += alerts.OnOrderFinished;
+        erp.Failed += alerts.OnErpFeedbackFailed;
         if (password is not null && string.IsNullOrWhiteSpace(options.AdminPassword))
         {
             app.Logger.LogWarning("Benutzer „admin“ angelegt. Startkennwort: {Password} – bitte nach der ersten Anmeldung ändern.", password);
@@ -171,12 +187,13 @@ public static class ClaimNames
     public const string Language = "includis:language";
 }
 
-/// <summary>Prüft regelmäßig auf lange ungebuchte Stillstände.</summary>
+/// <summary>Jede Minute: ungebuchte Stillstände, fällige Wartung, ERP-Rückmeldungen, fällige Berichte.</summary>
 public sealed class AlertWorker(
     AlertService alerts,
     DowntimeService downtimes,
     MaintenanceService maintenance,
     ErpFeedbackSender erp,
+    ReportService reports,
     IServiceProvider services,
     ILogger<AlertWorker> logger) : BackgroundService
 {
@@ -192,6 +209,7 @@ public sealed class AlertWorker(
                 alerts.CheckUnbookedDowntimes(downtimes);
                 maintenance.CheckDue();
                 await erp.SendPendingAsync(stoppingToken);
+                await reports.SendDueAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

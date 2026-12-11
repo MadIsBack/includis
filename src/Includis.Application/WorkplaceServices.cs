@@ -196,9 +196,20 @@ public sealed class MasterDataImportService(IncludisData data)
         data.Machines.Save((existing ?? new Machine(Guid.NewGuid(), plantId, number, name)) with
         {
             Name = string.IsNullOrEmpty(name) ? existing?.Name ?? number : name,
-            Group = string.IsNullOrEmpty(group) ? existing?.Group : group,
             ShortStopThreshold = shortStop > 0 ? TimeSpan.FromSeconds(shortStop) : existing?.ShortStopThreshold ?? TimeSpan.FromSeconds(60),
         });
+        if (!string.IsNullOrWhiteSpace(group))
+        {
+            // Gruppe über ihren Namen (bei Bedarf anlegen) und Maschine zuordnen.
+            var machine = data.MachineByNumber(number)!;
+            var g = data.Groups.All().FirstOrDefault(x => string.Equals(x.Name, group.Trim(), StringComparison.CurrentCultureIgnoreCase))
+                ?? new MachineGroup(Guid.NewGuid(), plantId, group.Trim());
+            if (!g.MachineIds.Contains(machine.Id))
+            {
+                data.Groups.Save(g with { MachineIds = [.. g.MachineIds, machine.Id] });
+            }
+        }
+
         return existing is null;
     }
 

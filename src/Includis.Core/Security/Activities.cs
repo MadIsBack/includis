@@ -86,6 +86,9 @@ public sealed record User(Guid Id, string Login, string DisplayName) : Domain.IE
     public bool IsActive { get; init; } = true;
 
     public string? Email { get; init; }
+
+    /// <summary>Mobilnummer im internationalen Format (+49…) für SMS und WhatsApp.</summary>
+    public string? Phone { get; init; }
 }
 
 /// <summary>Kennwort-Hashing mit PBKDF2 (SHA-256, 100.000 Runden, zufälliges Salz).</summary>

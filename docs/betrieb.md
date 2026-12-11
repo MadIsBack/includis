@@ -42,16 +42,42 @@ Im Betrieb (`appsettings.json`, Abschnitt `Includis`):
 
 ## Anmeldung am Werkstatt-Terminal
 
-Unter Einstellungen → „Anmeldung am Werkstatt-Terminal“ legt der Kunde fest, welche Arten erlaubt sind:
+Die Anmeldung ist zentral geregelt (Einstellungen → „Anmeldung am Werkstatt-Terminal“). Es gilt **eine** Art für alle Terminals; der Bediener wählt nicht.
 
 | Art | Hinweis |
 | --- | --- |
-| Ausweis | Der RFID-Leser liefert einen Code (Tastatur-Emulation), der beim Benutzer hinterlegt ist. |
+| Personalnummer (Voreinstellung) | Eingabe über Ziffernfeld; schützt gegen Versehen, nicht gegen Missbrauch. |
+| Ausweis (RFID) | Der Leser liefert einen Code per Tastatur-Emulation, der beim Benutzer hinterlegt ist. |
 | Benutzername und Kennwort | Wie im Büro. |
-| Personalnummer | Ohne Kennwort; schützt nur gegen Versehen, nicht gegen Missbrauch. |
-| Ohne Anmeldung | Alle Werkstatt-Tätigkeiten sind für jeden am Terminal möglich; Buchungen tragen keinen Namen. Wer sich trotzdem anmeldet, bucht mit Namen. |
+| Ohne Anmeldung | Alle Werkstatt-Tätigkeiten sind für jeden möglich; Buchungen tragen keinen Namen. |
 
 Die API nimmt bei Terminal-Buchungen `rfid` oder `personnelNumber` an.
+
+## Gruppen, Fertigungsdaten, Handarbeitsplätze
+
+- **Gruppen** (Stammdaten → Gruppen): beliebig viele, mit Obergruppe. Eine Maschine kann in mehreren Gruppen sein. Auswertungen, Gründe und Benachrichtigungen können auf Gruppen zeigen; Untergruppen zählen mit.
+- **Fertigungsdaten**: Vorgaben je Kombination aus Artikel, Werkzeug, Maschine oder Gruppe. Je Wert gewinnt die spezifischste Vorgabe (Artikel 8, Werkzeug 4, Maschine 2, Gruppe 1 Punkte), sonst der Wert am Artikel. Neue Aufträge übernehmen Soll-Takt, Kavität und Rüstzeit, wenn sie leer sind; Prozessgrenzen gelten für den laufenden Auftrag.
+- **Handarbeitsplätze** (Art „Handarbeitsplatz“): keine Signale; Laufzeit ist die Zeit in „Produktion“, Menge kommt aus gemeldeten Gutteilen. Ein Auftrag kann zusätzlich an weiteren Handarbeitsplätzen gestartet werden („Mitfertigen“); er endet, wenn der letzte Platz beendet.
+
+## Benachrichtigungen
+
+Unter Benachrichtigungen → Versandwege werden die Kanäle eingerichtet, unter Regeln wer bei welchem Anlass für welche Maschinen benachrichtigt wird. Jeder Anlass wird je Maschine einmal gemeldet; jeder Versand steht im Protokoll. „Test senden“ prüft einen Weg.
+
+| Weg | Einrichtung |
+| --- | --- |
+| E-Mail | SMTP in `appsettings.json` unter `Includis:Smtp` (Host, Port, Benutzer, Kennwort, Absender). |
+| SMS | Twilio (Account-SID als Absender-Konto, Token), sipgate (Token-ID:Token) oder ein beliebiges SMS-Gateway per URL-Vorlage mit `{to}`, `{text}`, `{from}`. |
+| WhatsApp | Meta WhatsApp Cloud API: Telefonnummern-ID, Zugriffstoken. Außerhalb eines 24-Stunden-Fensters verlangt Meta eine genehmigte Vorlage; deren Name wird als „Absender/Vorlage“ eingetragen. |
+| Microsoft Teams | Workflow „Bei Empfang einer Webhookanforderung“ in Teams anlegen, URL eintragen (Adaptive Card). |
+| Telegram | Bot bei @BotFather anlegen, Token eintragen; Empfänger ist die Chat-ID. |
+| Push (ntfy) | ntfy-Server (eigener oder ntfy.sh), Empfänger ist das Thema; App auf Handy oder Smartwatch. |
+| Webhook | JSON an eine beliebige URL, z. B. für Andon-Leuchte, Hallenanzeige, Ticketsystem. |
+
+Weitere denkbare Wege: Slack, Signal, Sprachanruf, DECT/ESPA-Personenruf, Andon-Ampel, Hallenmonitor, Wartungsticket. Die meisten sind über Webhook anbindbar.
+
+## Berichte per E-Mail
+
+Unter „Berichte per E-Mail“ Abos anlegen: Inhalt (OEE, Stillstände, Aufträge, Ausschuss, Energie), Zeitraum, Zeitplan (nach Schicht, täglich, wöchentlich, monatlich), Arbeitsplätze, Empfänger. Die Mail enthält Tabellen und auf Wunsch CSV-Anhänge für Excel. Die Prüfung läuft im Hintergrund jede Minute; „Jetzt senden“ verschickt sofort.
 
 ## Edge-Collector
 
@@ -82,7 +108,8 @@ Alle Aufrufe mit Header `X-Api-Key: <Schlüssel>` oder angemeldetem Benutzer.
 | GET | `/api/machines/{nr}/stops` | Stillstände mit Gründen |
 | POST | `/api/machines/{nr}/stops` | Grund zuordnen (`start`, `end`, `reasonId`, `rfid`) |
 | GET/POST | `/api/orders` | Aufträge lesen und anlegen |
-| POST | `/api/orders/{id}/transition` | Rüsten, Starten, Unterbrechen, Beenden (`status`, `rfid`, `reasonId`) |
+| POST | `/api/orders/{id}/transition` | Rüsten, Starten, Unterbrechen, Beenden (`status`, `rfid`, `reasonId`, `machine` für weiteren Handarbeitsplatz) |
+| POST | `/api/orders/{id}/quantity` | Gutteile an einem Handarbeitsplatz melden (`machine`, `quantity`, `rfid`) |
 | POST | `/api/orders/{id}/scrap` | Ausschuss buchen |
 | POST | `/api/orders/import` | CSV-Import aus dem ERP (Body: CSV-Text) |
 | GET | `/api/export/kpi.csv` | Kennzahlen als CSV für Excel |

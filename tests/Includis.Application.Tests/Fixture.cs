@@ -42,13 +42,29 @@ internal sealed class MemoryDocumentStore : IDocumentStore
     public void Delete(Guid id) => _files.Remove(id);
 }
 
-internal sealed class CollectingSender : INotificationSender
+/// <summary>Sammelt Benachrichtigungen (als E-Mail-Versandweg) und E-Mails (Berichte).</summary>
+internal sealed class CollectingSender : INotificationTransport, IMailSender
 {
     public List<string> Subjects { get; } = [];
 
-    public Task SendAsync(IReadOnlyCollection<string> recipients, string subject, string body, CancellationToken cancellationToken)
+    public List<(string Address, Notification Notification)> Notifications { get; } = [];
+
+    public List<MailMessageData> Mails { get; } = [];
+
+    public NotificationChannelKind Kind => NotificationChannelKind.Email;
+
+    public bool IsConfigured => true;
+
+    public Task SendAsync(NotificationChannel channel, string address, Notification notification, CancellationToken cancellationToken)
     {
-        Subjects.Add(subject);
+        Subjects.Add(notification.Subject);
+        Notifications.Add((address, notification));
+        return Task.CompletedTask;
+    }
+
+    public Task SendAsync(MailMessageData message, CancellationToken cancellationToken)
+    {
+        Mails.Add(message);
         return Task.CompletedTask;
     }
 }
@@ -77,15 +93,25 @@ internal sealed class Fixture
         Data.Articles.Save(Article);
         Order = new ProductionOrder(Guid.NewGuid(), plant.Id, "FA-1", Article.Id, Machine.Id, 1000, TimeSpan.FromSeconds(12), 2) { ToolId = Tool.Id };
         Data.Orders.Save(Order);
-        Data.SaveSettings(Data.Settings with { AlertRecipients = ["leitung@example.com"] });
+        var mail = new NotificationChannel(Guid.NewGuid(), "E-Mail", NotificationChannelKind.Email);
+        Data.NotificationChannels.Save(mail);
+        Data.NotificationRules.Save(new NotificationRule(Guid.NewGuid(), "Leitung")
+        {
+            Events = [.. NotificationService.AllEvents],
+            Targets = [new NotificationTarget(mail.Id, "leitung@example.com")],
+        });
 
+        Groups = new GroupService(Data);
+        Specs = new SpecService(Data, Groups);
+        Reasons = new ReasonService(Data, Groups);
+        Notifications = new NotificationService(Data, Groups, [Sender], Time);
         Orders = new OrderService(Data, Time);
         Kpis = new KpiService(Data, Orders, Time);
-        Alerts = new AlertService(Data, Sender, Time);
+        Alerts = new AlertService(Data, Notifications, Time);
         Tasks = new TaskService(Data, Time);
-        Monitoring = new MonitoringService(Data, Tasks, Alerts, Orders);
+        Monitoring = new MonitoringService(Data, Tasks, Alerts, Orders, Specs);
         Ingest = new SignalIngestService(Data, Orders, Alerts, Monitoring);
-        Maintenance = new MaintenanceService(Data, Tasks, Alerts, Time);
+        Maintenance = new MaintenanceService(Data, Tasks, Alerts, Orders, Time);
         Energy = new EnergyService(Data, Kpis, Orders);
         Schedule = new ScheduleService(Data, Orders, Kpis, Time);
         Feedback = new ErpFeedbackService(Data, Kpis, Orders, Time);
@@ -96,7 +122,18 @@ internal sealed class Fixture
         Downtimes = new DowntimeService(Data, Orders, Time);
         Insights = new InsightService(Data, Kpis, Downtimes);
         Status = new MachineStatusService(Data, Orders, Kpis, new ToolLifeService(Data), Time);
+        Reports = new ReportService(Data, Groups, Kpis, Downtimes, Energy, Orders, Sender, Time);
     }
+
+    public GroupService Groups { get; }
+
+    public SpecService Specs { get; }
+
+    public ReasonService Reasons { get; }
+
+    public NotificationService Notifications { get; }
+
+    public ReportService Reports { get; }
 
     public IncludisData Data { get; }
 

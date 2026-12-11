@@ -5,6 +5,7 @@
 @inject KpiService Kpis
 @inject DowntimeService Downtimes
 @inject InsightService InsightsService
+@inject GroupService Groups
 
 <PageTitle>Auswertungen – INCLUDIS 10.1</PageTitle>
 
@@ -22,17 +23,7 @@
 <div class="toolbar">
     <div class="field" style="min-width: 240px">
         <label for="sel">Maschine oder Gruppe</label>
-        <select id="sel" class="form-select" @bind="selection" @bind:after="Calculate">
-            <option value="*">Alle Maschinen</option>
-            @foreach (var g in Data.Machines.All().Select(m => m.Group).Where(g => g is not null).Distinct().Order())
-            {
-                <option value="group:@g">Gruppe @g</option>
-            }
-            @foreach (var m in Data.Machines.All().OrderBy(m => m.Number))
-            {
-                <option value="@m.Number">@m.Number · @m.Name</option>
-            }
-        </select>
+        <MachineSelect Id="sel" @bind-Value="selection" OnChanged="Calculate" />
     </div>
     <div class="field">
         <label>Zeitraum</label>
@@ -170,7 +161,7 @@
                         @foreach (var (m, r) in machineRows)
                         {
                             <tr>
-                                <td style="white-space: nowrap"><a href="auswertungen?maschine=@m.Number" @onclick="() => SelectMachine(m.Number)" @onclick:preventDefault="true"><strong>@m.Number</strong></a><div class="caption">@m.Group</div></td>
+                                <td style="white-space: nowrap"><a href="auswertungen?maschine=@m.Number" @onclick="() => SelectMachine(m.Number)" @onclick:preventDefault="true"><strong>@m.Number</strong></a><div class="caption">@Groups.DisplayGroupOf(m.Id)?.Group.Name</div></td>
                                 <td class="num"><strong>@Fmt.Percent(r.Oee)</strong></td>
                                 <td><Gauge Value="r.EffectiveAvailability" Target="Targets.Availability" /></td>
                                 <td><Gauge Value="r.Performance" Target="Targets.Performance" /></td>
@@ -238,12 +229,7 @@
 
     private string SplitName => split switch { "Shift" => "Schicht", "Week" => "Woche", "Month" => "Monat", _ => "Tag" };
 
-    private List<Machine> SelectedMachines => selection switch
-    {
-        "*" => [.. Data.Machines.All().OrderBy(m => m.Number)],
-        var s when s.StartsWith("group:") => [.. Data.Machines.All().Where(m => m.Group == s[6..]).OrderBy(m => m.Number)],
-        var s => [.. Data.Machines.All().Where(m => m.Number == s)],
-    };
+    private List<Machine> SelectedMachines => MachineSelect.Resolve(selection, Data, Groups);
 
     private string CsvLink
     {

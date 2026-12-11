@@ -16,7 +16,7 @@
     var span = (end - start).TotalMinutes;
     string X(DateTimeOffset t) => Math.Clamp((t - start).TotalMinutes / span * 100, 0, 100).ToString("0.###", Inv);
     string W(DateTimeOffset a, DateTimeOffset b) => Math.Max(0.3, (Clamp(b, start, end) - Clamp(a, start, end)).TotalMinutes / span * 100).ToString("0.###", Inv);
-    var plans = Data.Machines.All().OrderBy(m => m.Group).ThenBy(m => m.Number).Select(m => (Machine: m, Slots: Schedule.Plan(m.Id))).ToList();
+    var plans = Data.Machines.All().OrderBy(m => m.Number).Select(m => (Machine: m, Slots: Schedule.Plan(m.Id))).ToList();
     var late = plans.Sum(p => p.Slots.Count(s => s.Late));
     var tickHours = days <= 1 ? 2 : days <= 3 ? 6 : days <= 7 ? 12 : 24;
 }
@@ -158,7 +158,7 @@
     {
         canEdit = (await AuthState).User.HasClaim(ClaimNames.Activity, Activities.OrderEdit);
         // Vorauswahl: Maschine mit verspätetem Auftrag, sonst die erste.
-        selectedMachine = Data.Machines.All().OrderBy(m => m.Group).ThenBy(m => m.Number)
+        selectedMachine = Data.Machines.All().OrderBy(m => m.Number)
             .Select(m => (m.Id, Late: Schedule.Plan(m.Id).Any(s => s.Late)))
             .OrderByDescending(x => x.Late).Select(x => x.Id).FirstOrDefault();
     }

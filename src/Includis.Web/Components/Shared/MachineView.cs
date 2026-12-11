@@ -53,7 +53,7 @@ public sealed class MachineViewBuilder(IncludisData data, DowntimeService downti
     {
         var now = time.GetUtcNow();
         var tz = data.TimeZoneOf(s.Machine);
-        var shift = data.CalendarOf(s.Machine).GetShifts(new TimeInterval(now.AddHours(-12), now.AddHours(1)))
+        var shift = data.CalendarOf(s.Machine).GetShifts(new TimeInterval(now.AddHours(-24), now.AddHours(24)))
             .Select(x => x.Interval)
             .Cast<TimeInterval?>()
             .FirstOrDefault(i => i!.Value.Start <= now && now < i.Value.End);

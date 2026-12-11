@@ -53,3 +53,16 @@ Navigation links, nach Aufgaben gruppiert: Produktion, Planung, Analyse, Stammda
 - **Analoge Anzeigen statt nackter Zahlen**: Verfügbarkeit, Leistung, Qualität und OEE als Balken mit Zielmarke; die Zahl steht daneben.
 - **Feste Positionen**: Maschinen behalten ihren Platz (Gruppe, Nummer), damit man sie wiederfindet.
 - **Terminal**: eigenes Layout ohne Büronavigation, Bedienflächen mindestens 56 px hoch, Schrift ab 16 px, Aktionen neutral (nicht rot/gelb/grün), nicht mögliche Aktionen ausgeblendet statt nur ausgegraut, Stillstandsgründe als große Kacheln.
+
+## Werkstatt-Terminal (Full HD, Touch)
+
+- Ausgelegt auf 1920 × 1080 ohne Scrollen, kein Seitenmenü. Kopfzeile: Arbeitsplatz-Auswahl (große Kachelliste), Uhr, angemeldeter Werker, Sprache.
+- Links der Zustand (ISA-101), rechts Reiter: Auftrag, Stillstände ohne Grund (mit Anzahl), Mengen buchen, Aufgaben, Zeichnungen.
+- Anmeldung nach zentraler Einstellung: Ziffernfeld für Personalnummer, Ausweisfeld mit Fokus, oder Kennwort.
+- Zahlen über eigenes Ziffernfeld, Mengen zusätzlich per +1/+5/+10/+25.
+- Handarbeitsplätze zeigen „Gutteile melden“ und „Mitfertigen“ statt Stillstandsbuchung.
+
+## Laufzeiten und Maschinenübersicht
+
+- Laufzeiten: eine Zeile je Arbeitsplatz, Zeitachse über Schicht/24 h/Tage. Grau = läuft, schraffiert = außerhalb Plan, gelb = Stillstand ohne Grund, hell = gebucht. Stillstände per Klick auswählen, mehrere gleichzeitig buchen.
+- Maschinenübersicht: eine Zeile je Arbeitsplatz, sortierbar, Filter „Mit Hinweis“ und „Stehen“.

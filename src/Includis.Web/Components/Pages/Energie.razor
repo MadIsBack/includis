@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @inject IncludisData Data
 @inject EnergyService Energy
+@inject GroupService Groups
 @inject TimeProvider Time
 
 <PageTitle>Energie – INCLUDIS 10.1</PageTitle>
@@ -12,11 +13,7 @@
 <div class="toolbar">
     <div class="field">
         <label class="form-label">Maschine oder Gruppe</label>
-        <select class="form-select" @bind="selection">
-            <option value="*">Alle Maschinen</option>
-            @foreach (var g in Data.Machines.All().Select(m => m.Group).Where(g => g is not null).Distinct().Order()) { <option value="group:@g">Gruppe @g</option> }
-            @foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Number">@m.Number · @m.Name</option> }
-        </select>
+        <MachineSelect @bind-Value="selection" />
     </div>
     <div class="field"><label class="form-label">Tage</label><input class="form-control" type="number" min="1" max="366" @bind="days" /></div>
     <div class="field">
@@ -77,12 +74,7 @@
 
     private void Calculate()
     {
-        var machines = selection switch
-        {
-            "*" => Data.Machines.All().ToList(),
-            var s when s.StartsWith("group:") => Data.Machines.All().Where(m => m.Group == s[6..]).ToList(),
-            var s => Data.Machines.All().Where(m => m.Number == s).ToList(),
-        };
+        var machines = MachineSelect.Resolve(selection, Data, Groups);
         if (machines.Count == 0)
         {
             rows = [];

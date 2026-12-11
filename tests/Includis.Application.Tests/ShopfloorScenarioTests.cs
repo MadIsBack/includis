@@ -184,7 +184,8 @@ public class ImportAndStorageTests
 
             var reloaded = IncludisDataFactory.Files(dir);
 
-            Assert.Equal(2, reloaded.Machines.All().Count);
+            Assert.Equal(10, reloaded.Machines.All().Count);
+            Assert.Equal(8, reloaded.Groups.All().Count);
             Assert.Equal(2, reloaded.Signals.Read(machine.Id, new TimeInterval(t, t.AddHours(1))).Count);
             Assert.Equal(SignalKind.Running, reloaded.Signals.LastBefore(machine.Id, SignalKind.Running, t.AddDays(3))!.Kind);
             Assert.NotNull(new AccessService(reloaded).Login("admin", "geheim"));
@@ -226,36 +227,36 @@ public class TerminalLoginTests
     }
 
     [Fact]
-    public void Anmeldung_per_Ausweis_Personalnummer_oder_Kennwort()
+    public void Anmeldung_nur_mit_der_zentral_eingestellten_Art()
     {
-        var (_, access, werker) = Setup();
+        var (f, access, werker) = Setup();
 
-        Assert.Equal(werker.Id, access.TerminalLogin(TerminalLoginMethod.Badge, "A1B2")!.Id);
-        Assert.Equal(werker.Id, access.TerminalLogin(TerminalLoginMethod.PersonnelNumber, " 4711 ")!.Id);
-        Assert.Equal(werker.Id, access.TerminalLogin(TerminalLoginMethod.Password, "mmuster", "geheim123")!.Id);
-        Assert.Null(access.TerminalLogin(TerminalLoginMethod.Password, "mmuster", "falsch"));
-        Assert.Null(access.TerminalLogin(TerminalLoginMethod.PersonnelNumber, "9999"));
+        f.Data.SaveSettings(f.Data.Settings with { TerminalLogin = TerminalLoginMode.PersonnelNumber });
+        Assert.Equal(werker.Id, access.TerminalLogin(" 4711 ")!.Id);
+        Assert.Null(access.TerminalLogin("A1B2"));
+        Assert.Null(access.TerminalLogin("9999"));
+
+        f.Data.SaveSettings(f.Data.Settings with { TerminalLogin = TerminalLoginMode.Badge });
+        Assert.Equal(werker.Id, access.TerminalLogin("A1B2")!.Id);
+        Assert.Null(access.TerminalLogin("4711"));
+
+        f.Data.SaveSettings(f.Data.Settings with { TerminalLogin = TerminalLoginMode.Password });
+        Assert.Equal(werker.Id, access.TerminalLogin("mmuster", "geheim123")!.Id);
+        Assert.Null(access.TerminalLogin("mmuster", "falsch"));
+
+        f.Data.SaveSettings(f.Data.Settings with { TerminalLogin = TerminalLoginMode.None });
+        Assert.Null(access.TerminalLogin("4711"));
     }
 
     [Fact]
-    public void Abgeschaltete_Anmeldeart_ist_gesperrt()
-    {
-        var (f, access, _) = Setup();
-        f.Data.SaveSettings(f.Data.Settings with { TerminalLogin = new TerminalLoginOptions { PersonnelNumber = false } });
-
-        Assert.Null(access.TerminalLogin(TerminalLoginMethod.PersonnelNumber, "4711"));
-        Assert.NotNull(access.TerminalLogin(TerminalLoginMethod.Badge, "A1B2"));
-    }
-
-    [Fact]
-    public void Ohne_Anmeldung_nur_Werkstatt_Taetigkeiten_und_nur_wenn_erlaubt()
+    public void Ohne_Anmeldung_nur_Werkstatt_Taetigkeiten_und_nur_wenn_eingestellt()
     {
         var (f, access, werker) = Setup();
         var plant = f.Machine.PlantId;
 
         Assert.False(access.CanOnTerminal(null, Core.Security.Activities.OrderStart, plant));
 
-        f.Data.SaveSettings(f.Data.Settings with { TerminalLogin = new TerminalLoginOptions { Anonymous = true } });
+        f.Data.SaveSettings(f.Data.Settings with { TerminalLogin = TerminalLoginMode.None });
 
         Assert.True(access.CanOnTerminal(null, Core.Security.Activities.OrderStart, plant));
         Assert.True(access.CanOnTerminal(null, Core.Security.Activities.ScrapBook, plant));

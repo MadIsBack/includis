@@ -176,13 +176,16 @@ public sealed class FileSignalStore(string directory) : ISignalStore
 }
 
 /// <summary>E-Mail-Versand über SMTP (System.Net.Mail).</summary>
-public sealed class SmtpNotificationSender(SmtpOptions options) : INotificationSender
+/// <summary>E-Mail über SMTP (System.Net.Mail): Text, HTML und Anhänge.</summary>
+public sealed class SmtpMailSender(SmtpOptions options) : IMailSender
 {
-    public async Task SendAsync(IReadOnlyCollection<string> recipients, string subject, string body, CancellationToken cancellationToken)
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(options.Host);
+
+    public async Task SendAsync(MailMessageData message, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(options.Host) || recipients.Count == 0)
+        if (!IsConfigured)
         {
-            return;
+            throw new IncludisException("Kein SMTP-Server eingerichtet (Includis:Smtp in appsettings.json).");
         }
 
         using var client = new System.Net.Mail.SmtpClient(options.Host, options.Port) { EnableSsl = options.EnableSsl };
@@ -191,20 +194,42 @@ public sealed class SmtpNotificationSender(SmtpOptions options) : INotificationS
             client.Credentials = new System.Net.NetworkCredential(options.User, options.Password);
         }
 
-        using var message = new System.Net.Mail.MailMessage { From = new System.Net.Mail.MailAddress(options.From), Subject = subject, Body = body };
-        foreach (var r in recipients)
+        using var mail = new System.Net.Mail.MailMessage
         {
-            message.To.Add(r);
+            From = new System.Net.Mail.MailAddress(options.From),
+            Subject = message.Subject,
+            Body = message.TextBody,
+            BodyEncoding = System.Text.Encoding.UTF8,
+            SubjectEncoding = System.Text.Encoding.UTF8,
+        };
+        foreach (var r in message.To)
+        {
+            mail.To.Add(r);
         }
 
+        if (message.HtmlBody is { } html)
+        {
+            mail.AlternateViews.Add(System.Net.Mail.AlternateView.CreateAlternateViewFromString(html, System.Text.Encoding.UTF8, "text/html"));
+        }
+
+        var streams = new List<MemoryStream>();
         try
         {
-            await client.SendMailAsync(message, cancellationToken);
+            foreach (var a in message.Attachments)
+            {
+                var ms = new MemoryStream(a.Content);
+                streams.Add(ms);
+                mail.Attachments.Add(new System.Net.Mail.Attachment(ms, a.FileName, a.ContentType));
+            }
+
+            await client.SendMailAsync(mail, cancellationToken);
         }
-        catch (Exception ex) when (ex is System.Net.Mail.SmtpException or InvalidOperationException or IOException)
+        finally
         {
-            // Alarme dürfen die Erfassung nie stören; Fehler landen im Log des Dienstes.
-            Console.Error.WriteLine($"E-Mail-Versand fehlgeschlagen: {ex.Message}");
+            foreach (var ms in streams)
+            {
+                await ms.DisposeAsync();
+            }
         }
     }
 }

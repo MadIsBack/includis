@@ -53,8 +53,21 @@ public interface ISignalStore
     SignalRecord? LastBefore(Guid machineId, SignalKind kind, DateTimeOffset instant);
 }
 
-/// <summary>Versand von Benachrichtigungen (z. B. E-Mail).</summary>
-public interface INotificationSender
+/// <summary>Anhang einer E-Mail.</summary>
+public sealed record MailAttachment(string FileName, string ContentType, byte[] Content);
+
+/// <summary>E-Mail mit Text, optional HTML und Anhängen.</summary>
+public sealed record MailMessageData(IReadOnlyList<string> To, string Subject, string TextBody)
 {
-    Task SendAsync(IReadOnlyCollection<string> recipients, string subject, string body, CancellationToken cancellationToken);
+    public string? HtmlBody { get; init; }
+
+    public IReadOnlyList<MailAttachment> Attachments { get; init; } = [];
+}
+
+/// <summary>Versendet E-Mails (SMTP). Wirft bei Fehlern, damit der Aufrufer protokollieren kann.</summary>
+public interface IMailSender
+{
+    bool IsConfigured { get; }
+
+    Task SendAsync(MailMessageData message, CancellationToken cancellationToken);
 }

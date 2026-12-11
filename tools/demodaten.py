@@ -1,13 +1,18 @@
-"""Erzeugt fünf Wochen realistische Demodaten für Vorführungen und Screenshots (4 Maschinen, Aufträge, Stillstände, Prozess- und Energiedaten)."""
+"""Erzeugt fünf Wochen realistische Vorführdaten für alle Arbeitsplätze der Demo-Grunddaten
+(8 Maschinen, 2 Handarbeitsplätze): Aufträge, Stillstände mit maschinenspezifischen Gründen, Ausschuss,
+Mengenmeldungen, Prozess- und Energiedaten, offene Aufgaben.
+
+Aufruf: python tools/demodaten.py <Datenverzeichnis>
+Das Verzeichnis muss vorher einmal mit Includis:DemoData=true gestartet worden sein (Grunddaten).
+"""
 import json, os, random, sys, uuid, datetime as dt
 
-# Aufruf: python tools/demodaten.py <Datenverzeichnis>
-# Das Verzeichnis muss vorher einmal mit Includis:DemoData=true gestartet worden sein (Grunddaten).
 D = sys.argv[1] if len(sys.argv) > 1 else "data-dev"
+DAYS = int(sys.argv[2]) if len(sys.argv) > 2 else 35
 random.seed(7)
 UTC = dt.timezone.utc
 NOW = dt.datetime.now(UTC).replace(microsecond=0)
-START = (NOW - dt.timedelta(days=35)).replace(hour=5, minute=0, second=0)  # 06:00 Berlin
+START = (NOW - dt.timedelta(days=DAYS)).replace(hour=5, minute=0, second=0)  # 06:00 Berlin (Winterzeit)
 
 
 def load(n):
@@ -27,146 +32,134 @@ def gid():
     return str(uuid.uuid4())
 
 
+def secs(ts):
+    h, m, s = ts.split(":")
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+
 plant = load("Plant")[0]["id"]
-machines = load("Machine")
+machines = {m["number"]: m for m in load("Machine")}
 reasons = {r["code"]: r["id"] for r in load("DowntimeReason")}
-scraps = [r["id"] for r in load("ScrapReason")]
-users = load("User")
-werker = next(u["id"] for u in users if u["login"] == "werker")
-articles = load("Article")
-tools = load("Tool")
-channels = load("ProcessChannel")
+scrap_reasons = {r["code"]: r["id"] for r in load("ScrapReason")}
+users = [u["id"] for u in load("User") if u["login"] != "admin"]
+articles = {a["number"]: a for a in load("Article")}
+tools = {t["number"]: t for t in load("Tool")}
 plans = load("MaintenancePlan")
 
-# Stammdaten ergänzen
-m1, m2 = sorted(machines, key=lambda m: m["number"])
-m1["name"], m2["name"] = "Presse 1 (Bruderer 60 t)", "Presse 2 (Bruderer 60 t)"
-def machine(num, name, group):
-    m = dict(m1, id=gid(), number=num, name=name, group=group)
-    machines.append(m)
-    return m
-m3 = machine("M03", "Presse 3 (Schuler 160 t)", "Pressen")
-m4 = machine("M04", "Spritzguss 1 (Arburg 470)", "Spritzguss")
-m4["shortStopThreshold"] = "00:02:00"
+# Profil je Arbeitsplatz: (Artikel, Werkzeug, Kavität), Störneigung, Gründe, Ausschussgründe, Leistung.
+P, S, G, H = ["STO", "WKZ", "WBR", "BAND", "MAT", "PER"], ["STO", "WKZ", "WBR", "MAT"], ["STO", "GRAN", "MAT", "WKZ"], ["TEIL", "PER"]
+profiles = {
+    "M01": dict(jobs=[("4711-01", "WZ-100"), ("4711-02", "WZ-101")], long=1 / 140, unbooked=0.2, slow=1.04, setup=(25, 45), reasons=P, scrap=["GRAT", "MASS"]),
+    "M02": dict(jobs=[("4711-02", "WZ-101"), ("4711-01", "WZ-100")], long=1 / 90, unbooked=0.45, slow=1.07, setup=(30, 60), reasons=P, scrap=["GRAT", "OBER"]),
+    "M03": dict(jobs=[("4711-01", "WZ-100"), ("4800-05", "WZ-140")], long=1 / 200, unbooked=0.15, slow=1.02, setup=(20, 35), reasons=P, scrap=["GRAT"]),
+    "M04": dict(jobs=[("4800-05", "WZ-140")], long=1 / 160, unbooked=0.2, slow=1.03, setup=(30, 50), reasons=P, scrap=["MASS"]),
+    "M05": dict(jobs=[("4800-05", "WZ-140")], long=1 / 220, unbooked=0.1, slow=1.02, setup=(15, 30), reasons=S, scrap=["GRAT"]),
+    "M06": dict(jobs=[("4800-05", "WZ-140")], long=1 / 120, unbooked=0.3, slow=1.05, setup=(15, 30), reasons=S, scrap=["GRAT", "MAT"]),
+    "M07": dict(jobs=[("5200-10", "WZ-210")], long=1 / 160, unbooked=0.1, slow=1.03, setup=(40, 70), reasons=G, scrap=["EINF", "OBER"]),
+    "M08": dict(jobs=[("5300-02", "WZ-220")], long=1 / 180, unbooked=0.15, slow=1.04, setup=(45, 75), reasons=G, scrap=["EINF"]),
+}
+weights = {"STO": 4, "WKZ": 3, "WBR": 1, "BAND": 2, "MAT": 2, "PER": 1, "GRAN": 3, "TEIL": 2}
 
-def article(num, name, cyc):
-    a = dict(articles[0], id=gid(), number=num, name=name, targetCycle=f"00:00:{cyc:02d}")
-    articles.append(a)
-    return a
-a1 = articles[0]
-a2 = article("4711-02", "Halter rechts", 12)
-a3 = article("4800-05", "Lasche verzinkt", 8)
-a4 = article("5200-10", "Deckel PA6 GF30", 30)
-
-def tool(num, name, mult, life, strokes):
-    t = dict(tools[0], id=gid(), number=num, name=name, multiplier=mult, toolLifeStrokes=life, strokesSinceReset=strokes)
-    tools.append(t)
-    return t
-t1 = tools[0]
-t1.update(strokesSinceReset=46200)
-t2 = tool("WZ-101", "Folgeverbund Halter rechts", 2, 50000, 18400)
-t3 = tool("WZ-140", "Stanzwerkzeug Lasche", 1, 120000, 61000)
-t4 = tool("WZ-210", "4-fach-Form Deckel", 4, 250000, 102000)
-
-for m in (m3, m4):
-    channels.append({"id": gid(), "machineId": m["id"], "name": "Temperatur", "unit": "°C", "kind": "Process", "min": 180 if m is m3 else 255, "max": 225 if m is m3 else 285})
-    channels.append({"id": gid(), "machineId": m["id"], "name": "Energie", "unit": "kWh", "kind": "EnergyCounter", "min": None, "max": None})
-    plans.append({"id": gid(), "machineId": m["id"], "name": "Schmierung" if m is m3 else "Düse reinigen", "basis": "RunHours", "interval": 40 if m is m3 else 80,
-                  "lastDoneAt": iso(NOW - dt.timedelta(days=2)), "warningShare": 0.9})
-plans.append({"id": gid(), "machineId": m1["id"], "name": "Werkzeugwechsel prüfen", "basis": "Days", "interval": 7, "lastDoneAt": iso(NOW - dt.timedelta(days=6, hours=10)), "warningShare": 0.9})
-for p in plans:
-    if p["machineId"] == m1["id"] and p["name"] == "Schmierung":
-        p["lastDoneAt"] = iso(NOW - dt.timedelta(days=3, hours=4))
-    elif p["machineId"] == m2["id"]:
-        p["lastDoneAt"] = iso(NOW - dt.timedelta(days=1, hours=6))
-
-# Simulation
-orders, events, scrapb, assigns = [], [], [], []
+orders, events, scrapb, assigns, bookings, tasks = [], [], [], [], [], []
 signals = {}
 order_no = [24100]
+
+
+def spec_cycle(art, tool, machine):
+    """Wie SpecService: spezifischste Vorgabe, sonst Artikel."""
+    best, weight = None, -1
+    for s in load("ProductionSpec"):
+        if s.get("articleId") not in (None, art["id"]) or s.get("toolId") not in (None, tool["id"] if tool else None) or s.get("machineId") not in (None, machine["id"]):
+            continue
+        if s.get("groupId") is not None or s.get("targetCycle") is None:
+            continue
+        w = (8 if s.get("articleId") else 0) + (4 if s.get("toolId") else 0) + (2 if s.get("machineId") else 0)
+        if w > weight:
+            best, weight = s, w
+    return secs(best["targetCycle"]) if best else secs(art["targetCycle"])
+
+
+def spec_mult(art, tool):
+    for s in load("ProductionSpec"):
+        if s.get("multiplier") and s.get("toolId") in (None, tool["id"]) and s.get("articleId") in (None, art["id"]) and s.get("machineId") is None and s.get("groupId") is None:
+            return s["multiplier"]
+    return tool["multiplier"]
+
 
 def sig(m, t, kind, value, channel=None):
     signals.setdefault(m["id"], []).append({"machineId": m["id"], "timestamp": iso(t), "kind": kind, "value": value, "channel": channel})
 
-profiles = {
-    m1["id"]: dict(arts=[(a1, t1), (a2, t2)], short=0.10, long=1 / 140, unbooked=0.2, slow=1.04, setup=(25, 45)),
-    m2["id"]: dict(arts=[(a2, t2), (a1, t1)], short=0.16, long=1 / 90, unbooked=0.45, slow=1.07, setup=(30, 60)),
-    m3["id"]: dict(arts=[(a3, t3)], short=0.06, long=1 / 200, unbooked=0.15, slow=1.02, setup=(20, 35)),
-    m4["id"]: dict(arts=[(a4, t4)], short=0.03, long=1 / 160, unbooked=0.1, slow=1.03, setup=(40, 70)),
-}
-weights = [("STO", 4), ("WKZ", 3), ("MAT", 2), ("PER", 1)]
 
-def pick_reason():
-    r = random.uniform(0, sum(w for _, w in weights))
-    for c, w in weights:
-        r -= w
+def pick(codes):
+    codes = [c for c in codes if c in reasons]
+    r = random.uniform(0, sum(weights[c] for c in codes))
+    for c in codes:
+        r -= weights[c]
         if r <= 0:
             return c
-    return "STO"
+    return codes[0]
 
-def new_order(m, art, tool_, qty, status, due=None, seq=None):
+
+def new_order(m, art, tool, qty, status, cycle, mult, due=None, seq=None):
     order_no[0] += 1
     o = {"id": gid(), "plantId": plant, "number": f"FA-{order_no[0]}", "articleId": art["id"], "machineId": m["id"], "targetQuantity": qty,
-         "targetCycle": art["targetCycle"], "multiplier": tool_["multiplier"], "toolId": tool_["id"], "source": "Erp", "status": status,
-         "operation": "10", "dueDate": iso(due) if due else None, "reportedGood": None, "transferredSetupParts": 0, "sequence": seq,
-         "plannedSetupMinutes": 40}
+         "targetCycle": str(dt.timedelta(seconds=cycle)), "multiplier": mult, "toolId": tool["id"] if tool else None, "source": "Erp", "status": status,
+         "operation": "10", "dueDate": iso(due) if due else None, "reportedGood": None, "transferredSetupParts": 0, "sequence": seq, "plannedSetupMinutes": 40}
     orders.append(o)
     return o
 
+
 def ev(o, m, t, status, reason=None):
-    events.append({"id": gid(), "orderId": o["id"], "machineId": m["id"], "timestamp": iso(t), "status": status, "userId": werker, "reasonId": reason})
+    events.append({"id": gid(), "orderId": o["id"], "machineId": m["id"], "timestamp": iso(t), "status": status, "userId": random.choice(users), "reasonId": reason})
 
-def process(m, t, running, temp_off):
-    base = 205 if m is not m4 else 270
-    sig(m, t, "Process", round(base + temp_off + (random.gauss(0, 2.5) if running else -12 + random.gauss(0, 2)), 1), "Temperatur")
 
-def simulate(m, end_state):
-    p = profiles[m["id"]]
+def simulate(no, end_state):
+    m = machines[no]
+    p = profiles[no]
+    molding = no in ("M07", "M08")
     t = START
     energy = 1000.0 + random.uniform(0, 500)
-    next_proc = t
-    running = False
-    temp_off = 0.0
+    state = {"next": t, "temp_off": 0.0}
+    rate_run, rate_idle = (22 if molding else 15), (6 if molding else 3.5)
+    base = 270 if molding else 205
+    step = dt.timedelta(seconds=120)
+
     def tick(until, run):
-        nonlocal energy, next_proc
-        while next_proc <= until:
-            process(m, next_proc, run, temp_off)
-            sig(m, next_proc, "Process", round(energy, 3), "Energie")
-            next_proc += dt.timedelta(seconds=60)
-        energy_rate = (22 if m is m4 else 15) if run else 3.5
-        return energy_rate
+        while state["next"] <= until:
+            sig(m, state["next"], "Process", round(base + state["temp_off"] + (random.gauss(0, 2.5) if run else -12 + random.gauss(0, 2)), 1), "Temperatur")
+            sig(m, state["next"], "Process", round(energy, 3), "Energie")
+            state["next"] += step
+
     def stop(start, minutes, code):
-        nonlocal running, energy, t
+        nonlocal energy, t
         end = start + dt.timedelta(minutes=minutes)
         sig(m, start, "Running", 0)
-        running = False
         tick(end, False)
-        energy += 3.5 * minutes / 60
+        energy += rate_idle * minutes / 60
         if code:
-            assigns.append({"id": gid(), "machineId": m["id"], "start": iso(start), "end": iso(end), "reasonId": reasons[code], "userId": werker})
+            assigns.append({"id": gid(), "machineId": m["id"], "start": iso(start), "end": iso(end), "reasonId": reasons[code], "userId": random.choice(users)})
         t = end
+
     idx = 0
-    sunday_done = set()
+    sundays = set()
     while t < NOW:
-        art, tool_ = p["arts"][idx % len(p["arts"])]
+        an, tn = p["jobs"][idx % len(p["jobs"])]
         idx += 1
-        cyc = int(art["targetCycle"][-2:])
+        art, tool = articles[an], tools[tn]
+        cyc, mult = spec_cycle(art, tool, m), spec_mult(art, tool)
         hours = random.uniform(7, 16)
-        qty = int(hours * 3600 / cyc * tool_["multiplier"] / 100) * 100
-        last = False
-        # Letzter Auftrag läuft gerade
-        if t + dt.timedelta(hours=hours * 1.25) > NOW:
+        qty = int(hours * 3600 / cyc * mult / 100) * 100
+        last = t + dt.timedelta(hours=hours * 1.25) > NOW
+        if last:
             qty = int(qty * 1.6)
-            last = True
-        o = new_order(m, art, tool_, qty, "Finished", due=t + dt.timedelta(hours=hours * 1.6))
+        o = new_order(m, art, tool, qty, "Finished", cyc, mult, due=t + dt.timedelta(hours=hours * 1.6))
         ev(o, m, t, "Setup")
         setup_min = random.uniform(*p["setup"])
-        if m is m4 and last and end_state == "setup":
+        if last and end_state == "setup":
             o["status"] = "Setup"
-            setup_min = (NOW - t).total_seconds() / 60 - 1
+            setup_min = max(5, (NOW - t).total_seconds() / 60 - 1)
         stop(t, setup_min * 0.85, "RUE")
-        # Anfahrteile
-        sig(m, t, "Running", 1); running = True
+        sig(m, t, "Running", 1)
         for _ in range(random.randint(4, 10)):
             t += dt.timedelta(seconds=cyc * 1.5)
             sig(m, t, "Stroke", 1)
@@ -175,83 +168,118 @@ def simulate(m, end_state):
             break
         ev(o, m, t, "Production")
         produced = 0
-        sig(m, t, "Running", 1); running = True
+        sig(m, t, "Running", 1)
         while produced < qty and t < NOW:
-            # Sonntag Auftragsmangel M03/M04
             loc = t + dt.timedelta(hours=1)
-            if m in (m3, m4) and loc.weekday() == 6 and loc.date() not in sunday_done and loc.hour >= 6:
-                sunday_done.add(loc.date())
+            if no in ("M04", "M06", "M08") and loc.weekday() == 6 and loc.date() not in sundays and loc.hour >= 6:
+                sundays.add(loc.date())
                 end = (loc.replace(hour=6, minute=0, second=0) + dt.timedelta(days=1)) - dt.timedelta(hours=1)
                 ev(o, m, t, "Interrupted", reasons["AM"])
                 stop(t, (min(end, NOW) - t).total_seconds() / 60, "AM")
                 ev(o, m, t, "Production")
-                sig(m, t, "Running", 1); running = True
+                sig(m, t, "Running", 1)
                 continue
-            # M02: Prozessabweichung am Vortag
-            temp_off = 24 if (m is m2 and NOW - dt.timedelta(hours=30) < t < NOW - dt.timedelta(hours=29, minutes=20)) else 0
+            state["temp_off"] = 24 if (no == "M02" and NOW - dt.timedelta(hours=30) < t < NOW - dt.timedelta(hours=29, minutes=20)) else 0
+            worse = no == "M02" and t > NOW - dt.timedelta(days=3)
             r = random.random()
-            worse = m is m2 and t > NOW - dt.timedelta(days=3)
             if r < p["long"] * (2.2 if worse else 1) * cyc / 60:
-                code = None if random.random() < p["unbooked"] else ("WKZ" if worse and random.random() < 0.6 else pick_reason())
+                code = None if random.random() < p["unbooked"] else ("WKZ" if worse and random.random() < 0.6 else pick(p["reasons"]))
                 stop(t, random.uniform(6, 45), code)
-                sig(m, t, "Running", 1); running = True
+                sig(m, t, "Running", 1)
                 continue
-            if r < (p["long"] + p["short"] / 10) * cyc / 60:
+            if r < (p["long"] + 0.012) * cyc / 60:
                 stop(t, random.uniform(20, 55) / 60, None)
-                sig(m, t, "Running", 1); running = True
+                sig(m, t, "Running", 1)
                 continue
             c = cyc * random.gauss(p["slow"], 0.025)
-            if m is m3 and NOW - dt.timedelta(hours=5) < t < NOW - dt.timedelta(hours=4, minutes=40):
-                c = cyc * 1.25  # Taktzeit außerhalb Toleranz
+            if no == "M03" and NOW - dt.timedelta(hours=5) < t < NOW - dt.timedelta(hours=4, minutes=40):
+                c = cyc * 1.25
             t += dt.timedelta(seconds=c)
             tick(t, True)
-            energy += (22 if m is m4 else 15) * c / 3600
+            energy += rate_run * c / 3600
             sig(m, t, "Stroke", 1)
             sig(m, t, "CycleTime", round(c, 2))
-            produced += tool_["multiplier"]
-        # Planmäßige Wartung zwischendurch bei M01
+            produced += mult
         if t >= NOW or last:
             o["status"] = "Production"
-            o["dueDate"] = iso(NOW + dt.timedelta(hours=6 if m is m2 else random.uniform(16, 30)))
-            if m is m2 and end_state == "stopped":
-                # steht seit 25 min ohne Grund
+            o["dueDate"] = iso(NOW + dt.timedelta(hours=6 if no == "M02" else random.uniform(16, 30)))
+            if end_state == "stopped":
                 start = NOW - dt.timedelta(minutes=25)
                 signals[m["id"]] = [s for s in signals[m["id"]] if s["timestamp"] < iso(start)]
                 sig(m, start, "Running", 0)
-                t2 = start
-                while t2 < NOW:
-                    sig(m, t2, "Process", round(193 + random.gauss(0, 1.5), 1), "Temperatur")
-                    t2 += dt.timedelta(seconds=60)
             break
         ev(o, m, t, "Finished")
         n = max(1, int(produced * random.uniform(0.004, 0.02)))
         scrapb.append({"id": gid(), "orderId": o["id"], "machineId": m["id"], "timestamp": iso(t - dt.timedelta(minutes=5)), "quantity": n,
-                       "reasonId": random.choice(scraps), "userId": werker})
+                       "reasonId": scrap_reasons.get(random.choice(p["scrap"])), "userId": random.choice(users)})
         if random.random() < 0.3:
             stop(t, random.uniform(15, 25), "WAR")
-    # Warteschlange
-    for i, (late, h) in enumerate([(m is m2, 30), (False, 64)]):
-        art, tool_ = p["arts"][(idx + i) % len(p["arts"])]
-        new_order(m, art, tool_, int(random.uniform(3, 9)) * 1000, "Created", due=NOW + dt.timedelta(hours=h), seq=10 * (i + 1))
+    for i, h in enumerate([30, 64]):
+        an, tn = p["jobs"][(idx + i) % len(p["jobs"])]
+        art, tool = articles[an], tools[tn]
+        new_order(m, art, tool, int(random.uniform(3, 9)) * 1000, "Created", spec_cycle(art, tool, m), spec_mult(art, tool), due=NOW + dt.timedelta(hours=h), seq=10 * (i + 1))
 
-simulate(m1, "running")
-simulate(m2, "stopped")
-simulate(m3, "running")
-simulate(m4, "setup")
 
-# Aufgaben, wie sie die Überwachung erzeugt hätte
+def simulate_manual():
+    """Handarbeitsplätze H01/H02: Aufträge laufen oft auf beiden Plätzen zugleich, Mengen per Meldung."""
+    h1, h2 = machines["H01"], machines["H02"]
+    art = articles["6100-01"]
+    per_part = secs(art["targetCycle"])
+    t = START
+    while t < NOW:
+        local = t + dt.timedelta(hours=1)
+        if local.weekday() >= 5:  # Montage nur Mo–Fr
+            t += dt.timedelta(hours=8)
+            continue
+        hours = random.uniform(10, 20)
+        both = random.random() < 0.6
+        qty = int(hours * 3600 / per_part * (2 if both else 1) * 0.9 / 10) * 10
+        last = t + dt.timedelta(hours=hours) > NOW
+        o = new_order(h1, art, None, qty, "Finished", per_part, 1, due=t + dt.timedelta(hours=hours * 1.4))
+        places = [h1, h2] if both else [random.choice([h1, h2])]
+        o["machineId"] = places[0]["id"]
+        end = min(NOW, t + dt.timedelta(hours=hours))
+        for k, w in enumerate(places):
+            start = t + dt.timedelta(minutes=10 * k)
+            ev(o, w, start, "Production")
+            cur = start
+            while cur < end:
+                nxt = min(end, cur + dt.timedelta(minutes=15))
+                if random.random() < 0.04 and nxt < end:  # Teile fehlen / Pause
+                    ev(o, w, cur, "Interrupted", reasons[pick(H)])
+                    cur = cur + dt.timedelta(minutes=random.uniform(10, 30))
+                    ev(o, w, cur, "Production")
+                    continue
+                parts = max(0, int((nxt - cur).total_seconds() / per_part * random.gauss(0.88, 0.06)))
+                if parts:
+                    bookings.append({"id": gid(), "orderId": o["id"], "machineId": w["id"], "timestamp": iso(nxt), "quantity": parts, "userId": random.choice(users)})
+                cur = nxt
+            if not last:
+                ev(o, w, end, "Finished")
+        if last:
+            o["status"] = "Production"
+            o["dueDate"] = iso(NOW + dt.timedelta(hours=20))
+            break
+        t = end + dt.timedelta(minutes=random.uniform(20, 90))
+    new_order(h1, art, None, 300, "Created", per_part, 1, due=NOW + dt.timedelta(hours=40), seq=10)
+
+
+for no in profiles:
+    simulate(no, "stopped" if no == "M02" else "setup" if no == "M07" else "running")
+simulate_manual()
+
 tasks = [
-    {"id": gid(), "machineId": m2["id"], "createdAt": iso(NOW - dt.timedelta(hours=29, minutes=58)), "kind": "ProcessLimit",
-     "title": "M02: Temperatur außerhalb der Toleranz (229.4 °C)", "details": "Grenzen 180 bis 225 °C", "state": "Open", "sourceKey": f"process-x"},
-    {"id": gid(), "machineId": m3["id"], "createdAt": iso(NOW - dt.timedelta(hours=4, minutes=58)), "kind": "CycleTolerance",
-     "title": "M03: Taktzeit 5 Takte außerhalb der Toleranz", "details": "Soll 8 s ± 10 %, zuletzt 10.0 s", "state": "Open", "sourceKey": "cycle-x"},
-    {"id": gid(), "machineId": m1["id"], "createdAt": iso(NOW - dt.timedelta(hours=2)), "kind": "Manual",
+    {"id": gid(), "machineId": machines["M02"]["id"], "createdAt": iso(NOW - dt.timedelta(hours=29, minutes=58)), "kind": "ProcessLimit",
+     "title": "M02: Temperatur außerhalb der Toleranz (229,4 °C)", "details": "Grenzen 180 bis 225 °C", "state": "Open", "sourceKey": "process-demo"},
+    {"id": gid(), "machineId": machines["M03"]["id"], "createdAt": iso(NOW - dt.timedelta(hours=4, minutes=58)), "kind": "CycleTolerance",
+     "title": "M03: Taktzeit 5 Takte außerhalb der Toleranz", "details": "Soll 8 s ± 10 %, zuletzt 10,0 s", "state": "Open", "sourceKey": "cycle-demo"},
+    {"id": gid(), "machineId": machines["M01"]["id"], "createdAt": iso(NOW - dt.timedelta(hours=2)), "kind": "Manual",
      "title": "Abstreifer nachstellen", "details": "Grat an Kante B, Schichtleiter", "state": "Open"},
 ]
+for p in plans:
+    no = next(n for n, m in machines.items() if m["id"] == p["machineId"])
+    p["lastDoneAt"] = iso(NOW - dt.timedelta(days={"M01": 3.2, "M03": 2.4}.get(no, random.uniform(0.5, 2))))
 
-for m in machines:
-    for s in signals.get(m["id"], []):
-        pass
 for mid, lst in signals.items():
     lst.sort(key=lambda s: s["timestamp"])
     folder = f"{D}/signals/{mid.replace('-', '')}"
@@ -264,8 +292,14 @@ for mid, lst in signals.items():
             for s in items:
                 f.write(json.dumps(s, ensure_ascii=False) + "\n")
 
-save("Machine", machines); save("Article", articles); save("Tool", tools); save("ProcessChannel", channels)
-save("MaintenancePlan", plans); save("ProductionOrder", orders); save("OrderEvent", events); save("ScrapBooking", scrapb)
-save("DowntimeAssignment", assigns); save("ShopfloorTask", tasks)
-save("SystemSettings", [{"id": "00000000-0000-0000-0000-000000000001", "terminalLogin": {"badge": True, "password": True, "personnelNumber": True, "anonymous": True}}])
-print(len(orders), "Aufträge", sum(len(v) for v in signals.values()), "Signale")
+save("ProductionOrder", orders)
+save("OrderEvent", events)
+save("ScrapBooking", scrapb)
+save("DowntimeAssignment", assigns)
+save("ProductionBooking", bookings)
+save("ShopfloorTask", tasks)
+save("MaintenancePlan", plans)
+settings = load("SystemSettings") or [{"id": "00000000-0000-0000-0000-000000000001"}]
+settings[0]["terminalLogin"] = "PersonnelNumber"
+save("SystemSettings", settings)
+print(len(orders), "Aufträge,", sum(len(v) for v in signals.values()), "Signale,", len(bookings), "Mengenmeldungen")

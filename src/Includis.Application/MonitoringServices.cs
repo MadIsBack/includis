@@ -44,14 +44,19 @@ public sealed class TaskService(IncludisData data, TimeProvider time)
 /// Überwacht eingehende Signale: Prozesswerte gegen Toleranzgrenzen, Taktzeiten gegen das Toleranzband.
 /// Bei Abweichung entsteht eine Aufgabe und ein Alarm.
 /// </summary>
-public sealed class MonitoringService(IncludisData data, TaskService tasks, AlertService alerts, OrderService orders)
+public sealed class MonitoringService(IncludisData data, TaskService tasks, AlertService alerts, OrderService orders, SpecService specs)
 {
     private readonly ConcurrentDictionary<Guid, bool> _channelViolation = new();
     private readonly ConcurrentDictionary<Guid, int> _cycleOutOfTolerance = new();
 
     public void OnSignals(Machine machine, IReadOnlyCollection<SignalRecord> signals)
     {
-        var channels = data.Channels.All().Where(c => c.MachineId == machine.Id && c.Kind == ChannelKind.Process).ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
+        // Grenzen aus den Fertigungsdaten des laufenden Auftrags (Artikel/Werkzeug/Maschine), sonst vom Messkanal.
+        var limits = specs.CurrentLimits(machine.Id, orders.ActiveOrder(machine.Id));
+        var channels = data.Channels.All()
+            .Where(c => c.MachineId == machine.Id && c.Kind == ChannelKind.Process)
+            .Select(c => limits.TryGetValue(c.Name, out var l) ? c with { Min = l.Min, Max = l.Max } : c)
+            .ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
         foreach (var s in signals.OrderBy(s => s.Timestamp))
         {
             if (s.Kind == SignalKind.Process && s.Channel is { } name && channels.TryGetValue(name, out var channel))
@@ -122,7 +127,7 @@ public sealed class MonitoringService(IncludisData data, TaskService tasks, Aler
 public sealed record MaintenanceStatus(MaintenancePlan Plan, Machine Machine, double Used, double Share, bool Warning, bool Due);
 
 /// <summary>Wartungspläne nach Laufstunden, Hüben oder Tagen (Condition Monitoring über Zähler).</summary>
-public sealed class MaintenanceService(IncludisData data, TaskService tasks, AlertService alerts, TimeProvider time)
+public sealed class MaintenanceService(IncludisData data, TaskService tasks, AlertService alerts, OrderService orders, TimeProvider time)
 {
     public MaintenanceStatus Status(MaintenancePlan plan)
     {
@@ -179,12 +184,8 @@ public sealed class MaintenanceService(IncludisData data, TaskService tasks, Ale
 
     private double RunHours(Guid machineId, TimeInterval period)
     {
-        var initial = data.Signals.LastBefore(machineId, SignalKind.Running, period.Start)?.Value > 0.5;
-        var running = SignalTimeline.BuildRunningIntervals(
-            data.Signals.Read(machineId, period).Where(s => s.Kind == SignalKind.Running).Select(s => new RunningSignal(s.Timestamp, s.Value > 0.5)),
-            period,
-            initial);
-        return IntervalSet.TotalDuration(running).TotalHours;
+        var machine = data.Machines.Get(machineId);
+        return machine is null ? 0 : IntervalSet.TotalDuration(orders.RunningIntervals(machine, period)).TotalHours;
     }
 }
 

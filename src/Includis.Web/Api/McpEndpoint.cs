@@ -237,8 +237,19 @@ public static class McpTools
         switch (name)
         {
             case "list_machines":
+            {
+                var groups = services.GetRequiredService<GroupService>();
+                var tree = groups.Tree();
                 return data.Machines.All().OrderBy(m => m.Number)
-                    .Select(m => new { m.Number, m.Name, m.Group, plant = data.Plants.Get(m.PlantId)?.Name });
+                    .Select(m => new
+                    {
+                        m.Number,
+                        m.Name,
+                        kind = m.Kind == WorkplaceKind.Manual ? "Handarbeitsplatz" : "Maschine",
+                        groups = tree.Where(n => n.Group.MachineIds.Contains(m.Id)).Select(n => n.Path).ToList(),
+                        plant = data.Plants.Get(m.PlantId)?.Name,
+                    });
+            }
             case "machine_status":
             {
                 var status = services.GetRequiredService<MachineStatusService>();

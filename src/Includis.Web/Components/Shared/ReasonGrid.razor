@@ -1,0 +1,19 @@
+@* Stillstandsgründe als große Kacheln, nach Kategorie gruppiert. *@
+@foreach (var group in Reasons.GroupBy(r => r.Category ?? string.Empty).OrderBy(g => g.Key))
+{
+    @if (group.Key.Length > 0)
+    {
+        <div class="caption mt-2 mb-1">@group.Key</div>
+    }
+    <div class="reason-grid">
+        @foreach (var r in group)
+        {
+            <button class="tbtn" @onclick="() => OnPick.InvokeAsync(r.Id)">@r.Name<small>@(r.Status == DowntimeStatus.Planned ? "geplant" : string.Empty)</small></button>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<DowntimeReason> Reasons { get; set; } = [];
+    [Parameter] public EventCallback<Guid> OnPick { get; set; }
+}

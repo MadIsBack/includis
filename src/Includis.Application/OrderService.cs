@@ -1,6 +1,7 @@
 using System.Globalization;
 using Includis.Core.Domain;
 using Includis.Core.Time;
+using Includis.Kpi;
 
 namespace Includis.Application;
 
@@ -21,48 +22,120 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
     /// <summary>Wird nach dem Beenden eines Auftrags ausgelöst (z. B. für die ERP-Rückmeldung).</summary>
     public event Action<ProductionOrder>? Finished;
 
-    public ProductionOrder Create(ProductionOrder order)
+    /// <summary>
+    /// Legt einen Auftrag an. Fehlen Soll-Takt (0) oder Multiplikator (0), kommen sie aus den Fertigungsdaten
+    /// der Kombination Artikel/Werkzeug/Maschine.
+    /// </summary>
+    public ProductionOrder Create(ProductionOrder order, SpecService? specs = null)
     {
+        if (data.Machines.Get(order.MachineId) is null)
+        {
+            throw new IncludisException("Die Maschine gibt es nicht.");
+        }
+
+        if ((order.TargetCycle <= TimeSpan.Zero || order.Multiplier < 1) && specs is not null)
+        {
+            var spec = specs.Resolve(order.ArticleId, order.ToolId, order.MachineId);
+            order = order with
+            {
+                TargetCycle = order.TargetCycle > TimeSpan.Zero ? order.TargetCycle : spec.TargetCycle ?? TimeSpan.Zero,
+                Multiplier = order.Multiplier >= 1 ? order.Multiplier : spec.Multiplier,
+                PlannedSetupMinutes = order.PlannedSetupMinutes > 0 ? order.PlannedSetupMinutes : spec.SetupMinutes ?? 0,
+            };
+        }
+
         if (order.Multiplier < 1)
         {
             throw new IncludisException("Der Multiplikator muss mindestens 1 sein.");
         }
 
-        if (data.Machines.Get(order.MachineId) is null)
+        if (order.TargetCycle <= TimeSpan.Zero)
         {
-            throw new IncludisException("Die Maschine gibt es nicht.");
+            throw new IncludisException("Für den Auftrag fehlt der Soll-Takt (weder angegeben noch in den Fertigungsdaten).");
         }
 
         data.Orders.Save(order);
         return order;
     }
 
-    /// <summary>Aktiver Auftrag an einer Maschine (Rüsten, Produktion oder Unterbrochen).</summary>
-    public ProductionOrder? ActiveOrder(Guid machineId) =>
-        data.Orders.All().FirstOrDefault(o => o.MachineId == machineId && ActiveStates.Contains(o.Status));
+    /// <summary>Status eines Auftrags an einem Arbeitsplatz (letzter Statuswechsel dort).</summary>
+    public OrderStatus WorkplaceStatus(Guid orderId, Guid machineId) =>
+        data.OrderEvents.All()
+            .Where(e => e.OrderId == orderId && e.MachineId == machineId)
+            .OrderBy(e => e.Timestamp)
+            .Select(e => (OrderStatus?)e.Status)
+            .LastOrDefault() ?? OrderStatus.Created;
 
-    /// <summary>Offene Aufträge einer Maschine, die gestartet werden können.</summary>
-    public IReadOnlyList<ProductionOrder> OpenOrders(Guid machineId) =>
-        [.. data.Orders.All()
-            .Where(o => o.MachineId == machineId && o.Status != OrderStatus.Finished)
+    /// <summary>Arbeitsplätze, an denen der Auftrag gerade aktiv ist (bei Handarbeitsplätzen mehrere).</summary>
+    public IReadOnlyList<Guid> ActiveWorkplaces(Guid orderId) =>
+        [.. data.OrderEvents.All()
+            .Where(e => e.OrderId == orderId)
+            .GroupBy(e => e.MachineId)
+            .Where(g => ActiveStates.Contains(g.OrderBy(e => e.Timestamp).Last().Status))
+            .Select(g => g.Key)];
+
+    /// <summary>Aktiver Auftrag an einem Arbeitsplatz (Rüsten, Produktion oder Unterbrochen).</summary>
+    public ProductionOrder? ActiveOrder(Guid machineId) =>
+        data.Orders.All()
+            .Where(o => ActiveStates.Contains(o.Status))
+            .FirstOrDefault(o => ActiveStates.Contains(WorkplaceStatus(o.Id, machineId)));
+
+    /// <summary>
+    /// Aufträge, die an diesem Arbeitsplatz begonnen werden können: eigene offene Aufträge und – an
+    /// Handarbeitsplätzen – Aufträge, die schon auf anderen Handarbeitsplätzen laufen (mitfertigen).
+    /// </summary>
+    public IReadOnlyList<ProductionOrder> OpenOrders(Guid machineId)
+    {
+        var machine = data.Machines.Get(machineId);
+        var own = data.Orders.All().Where(o => o.MachineId == machineId && o.Status != OrderStatus.Finished);
+        var join = machine?.Kind == WorkplaceKind.Manual
+            ? data.Orders.All().Where(o => o.MachineId != machineId && ActiveStates.Contains(o.Status)
+                && ActiveWorkplaces(o.Id).Any(w => data.Machines.Get(w)?.Kind == WorkplaceKind.Manual && w != machineId))
+            : [];
+        return [.. own.Concat(join)
+            .Where(o => !ActiveStates.Contains(WorkplaceStatus(o.Id, machineId)))
+            .DistinctBy(o => o.Id)
             .OrderBy(o => o.DueDate ?? DateTimeOffset.MaxValue)
             .ThenBy(o => o.Number)];
+    }
 
-    /// <summary>Statuswechsel am Terminal. Je Maschine ist nur ein Auftrag gleichzeitig aktiv.</summary>
-    public OrderEvent Transition(Guid orderId, OrderStatus target, Guid? userId, Guid? reasonId = null)
+    /// <summary>
+    /// Statuswechsel am Terminal. Je Arbeitsplatz ist nur ein Auftrag gleichzeitig aktiv. An Handarbeitsplätzen
+    /// kann ein Auftrag auf mehreren Plätzen zugleich laufen; „Beenden“ meldet dann nur diesen Platz ab, der
+    /// Auftrag endet mit dem letzten Platz.
+    /// </summary>
+    public OrderEvent Transition(Guid orderId, OrderStatus target, Guid? userId, Guid? reasonId = null, Guid? machineId = null)
     {
         var order = data.Orders.Get(orderId) ?? throw new IncludisException("Den Auftrag gibt es nicht.");
-        if (!OrderTransitions.IsAllowed(order.Status, target))
+        if (order.Status == OrderStatus.Finished)
         {
-            throw new IncludisException($"Wechsel von {order.Status} nach {target} ist nicht erlaubt.");
+            throw new IncludisException("Der Auftrag ist bereits beendet.");
+        }
+
+        var workplaceId = machineId ?? order.MachineId;
+        var workplace = data.Machines.Get(workplaceId) ?? throw new IncludisException("Den Arbeitsplatz gibt es nicht.");
+        if (workplaceId != order.MachineId && workplace.Kind != WorkplaceKind.Manual)
+        {
+            throw new IncludisException($"Auftrag {order.Number} ist für einen anderen Arbeitsplatz geplant. Nur Handarbeitsplätze können mitfertigen.");
+        }
+
+        var current = WorkplaceStatus(order.Id, workplaceId);
+        if (current == OrderStatus.Finished)
+        {
+            current = OrderStatus.Created; // erneut anmelden
+        }
+
+        if (!OrderTransitions.IsAllowed(current, target))
+        {
+            throw new IncludisException($"Wechsel von {current} nach {target} ist nicht erlaubt.");
         }
 
         if (target is OrderStatus.Setup or OrderStatus.Production)
         {
-            var other = ActiveOrder(order.MachineId);
+            var other = ActiveOrder(workplaceId);
             if (other is not null && other.Id != order.Id)
             {
-                throw new IncludisException($"An der Maschine ist bereits Auftrag {other.Number} aktiv.");
+                throw new IncludisException($"Am Arbeitsplatz {workplace.Number} ist bereits Auftrag {other.Number} aktiv.");
             }
         }
 
@@ -71,12 +144,18 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
             throw new IncludisException("Den Unterbrechungsgrund gibt es nicht.");
         }
 
-        var ev = new OrderEvent(Guid.NewGuid(), order.Id, order.MachineId, time.GetUtcNow(), target, userId,
+        var ev = new OrderEvent(Guid.NewGuid(), order.Id, workplaceId, time.GetUtcNow(), target, userId,
             target == OrderStatus.Interrupted ? reasonId : null);
         data.OrderEvents.Save(ev);
-        var updated = order with { Status = target };
+
+        var states = ActiveWorkplaces(order.Id).Select(w => WorkplaceStatus(order.Id, w)).ToList();
+        var overall = states.Contains(OrderStatus.Production) ? OrderStatus.Production
+            : states.Contains(OrderStatus.Setup) ? OrderStatus.Setup
+            : states.Contains(OrderStatus.Interrupted) ? OrderStatus.Interrupted
+            : OrderStatus.Finished;
+        var updated = order with { Status = overall };
         data.Orders.Save(updated);
-        if (target == OrderStatus.Finished)
+        if (overall == OrderStatus.Finished)
         {
             Finished?.Invoke(updated);
         }
@@ -84,7 +163,7 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
         return ev;
     }
 
-    public ScrapBooking BookScrap(Guid orderId, long quantity, Guid? reasonId, Guid? userId)
+    public ScrapBooking BookScrap(Guid orderId, long quantity, Guid? reasonId, Guid? userId, Guid? machineId = null)
     {
         if (quantity <= 0)
         {
@@ -92,8 +171,27 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
         }
 
         var order = data.Orders.Get(orderId) ?? throw new IncludisException("Den Auftrag gibt es nicht.");
-        var booking = new ScrapBooking(Guid.NewGuid(), order.Id, order.MachineId, time.GetUtcNow(), quantity, reasonId, userId);
+        var booking = new ScrapBooking(Guid.NewGuid(), order.Id, machineId ?? order.MachineId, time.GetUtcNow(), quantity, reasonId, userId);
         data.ScrapBookings.Save(booking);
+        return booking;
+    }
+
+    /// <summary>Mengenmeldung (gefertigte Teile) an einem Arbeitsplatz, vor allem an Handarbeitsplätzen.</summary>
+    public ProductionBooking BookQuantity(Guid orderId, Guid machineId, long quantity, Guid? userId)
+    {
+        if (quantity <= 0)
+        {
+            throw new IncludisException("Die Menge muss größer als 0 sein.");
+        }
+
+        var order = data.Orders.Get(orderId) ?? throw new IncludisException("Den Auftrag gibt es nicht.");
+        if (!ActiveStates.Contains(WorkplaceStatus(order.Id, machineId)))
+        {
+            throw new IncludisException($"Auftrag {order.Number} ist an diesem Arbeitsplatz nicht angemeldet.");
+        }
+
+        var booking = new ProductionBooking(Guid.NewGuid(), order.Id, machineId, time.GetUtcNow(), quantity, userId);
+        data.ProductionBookings.Save(booking);
         return booking;
     }
 
@@ -109,31 +207,34 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
         data.Orders.Save(order with { TransferredSetupParts = quantity });
     }
 
-    /// <summary>Statusabschnitte eines Auftrags; der letzte offene Abschnitt endet „jetzt“.</summary>
+    /// <summary>Statusabschnitte eines Auftrags je Arbeitsplatz; der letzte offene Abschnitt endet „jetzt“.</summary>
     public IReadOnlyList<OrderSegment> Segments(Guid orderId)
     {
         var now = time.GetUtcNow();
-        var events = data.OrderEvents.All().Where(e => e.OrderId == orderId).OrderBy(e => e.Timestamp).ToList();
         var result = new List<OrderSegment>();
-        for (var i = 0; i < events.Count; i++)
+        foreach (var perMachine in data.OrderEvents.All().Where(e => e.OrderId == orderId).GroupBy(e => e.MachineId))
         {
-            var ev = events[i];
-            if (ev.Status is OrderStatus.Finished or OrderStatus.Created)
+            var events = perMachine.OrderBy(e => e.Timestamp).ToList();
+            for (var i = 0; i < events.Count; i++)
             {
-                continue;
-            }
+                var ev = events[i];
+                if (ev.Status is OrderStatus.Finished or OrderStatus.Created)
+                {
+                    continue;
+                }
 
-            var end = i + 1 < events.Count ? events[i + 1].Timestamp : now;
-            if (end > ev.Timestamp)
-            {
-                result.Add(new OrderSegment(orderId, ev.MachineId, ev.Status, new TimeInterval(ev.Timestamp, end), ev.ReasonId));
+                var end = i + 1 < events.Count ? events[i + 1].Timestamp : now;
+                if (end > ev.Timestamp)
+                {
+                    result.Add(new OrderSegment(orderId, ev.MachineId, ev.Status, new TimeInterval(ev.Timestamp, end), ev.ReasonId));
+                }
             }
         }
 
-        return result;
+        return [.. result.OrderBy(s => s.Interval.Start)];
     }
 
-    /// <summary>Alle Auftragsabschnitte an einer Maschine, die den Zeitraum berühren.</summary>
+    /// <summary>Alle Auftragsabschnitte an einem Arbeitsplatz, die den Zeitraum berühren.</summary>
     public IReadOnlyList<OrderSegment> SegmentsOnMachine(Guid machineId, TimeInterval period)
     {
         var orderIds = data.OrderEvents.All()
@@ -143,16 +244,52 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
 
         return [.. orderIds
             .SelectMany(Segments)
+            .Where(s => s.MachineId == machineId)
             .Select(s => s.Interval.Intersect(period) is { } clipped ? s with { Interval = clipped } : null)
             .OfType<OrderSegment>()];
     }
 
     /// <summary>
+    /// Laufzeit eines Arbeitsplatzes: an Maschinen aus dem Signal „läuft“, an Handarbeitsplätzen die Zeit,
+    /// in der ein Auftrag dort in Produktion ist.
+    /// </summary>
+    public IReadOnlyList<TimeInterval> RunningIntervals(Machine machine, TimeInterval period)
+    {
+        if (machine.Kind == WorkplaceKind.Manual)
+        {
+            return IntervalSet.Normalize(SegmentsOnMachine(machine.Id, period)
+                .Where(s => s.Status == OrderStatus.Production)
+                .Select(s => s.Interval));
+        }
+
+        var initial = data.Signals.LastBefore(machine.Id, SignalKind.Running, period.Start)?.Value > 0.5;
+        return SignalTimeline.BuildRunningIntervals(
+            data.Signals.Read(machine.Id, period).Where(s => s.Kind == SignalKind.Running).Select(s => new RunningSignal(s.Timestamp, s.Value > 0.5)),
+            period,
+            initial);
+    }
+
+    /// <summary>Läuft der Arbeitsplatz gerade, und seit wann (letzter Wechsel)?</summary>
+    public (bool Running, DateTimeOffset? Since) RunningState(Machine machine)
+    {
+        var now = time.GetUtcNow();
+        if (machine.Kind == WorkplaceKind.Manual)
+        {
+            var last = data.OrderEvents.All().Where(e => e.MachineId == machine.Id && e.Timestamp <= now).MaxBy(e => e.Timestamp);
+            return (last?.Status == OrderStatus.Production, last?.Timestamp);
+        }
+
+        var lastRun = data.Signals.LastBefore(machine.Id, SignalKind.Running, now.AddTicks(1));
+        return (lastRun?.Value > 0.5, lastRun?.Timestamp);
+    }
+
+    /// <summary>
     /// Importiert Aufträge aus CSV (ERP-Export). Erste Zeile: Spaltennamen. Pflicht: Auftrag, Artikel, Maschine,
-    /// Sollmenge, Solltakt (Sekunden je Takt). Optional: Arbeitsgang, Multiplikator, Werkzeug, Termin.
+    /// Sollmenge. Optional: Solltakt (Sekunden je Takt), Arbeitsgang, Multiplikator, Werkzeug, Termin; fehlende
+    /// Werte kommen aus den Fertigungsdaten.
     /// Trennzeichen Semikolon oder Komma; Zahlen mit Komma oder Punkt.
     /// </summary>
-    public ImportResult ImportCsv(string csv, Guid plantId)
+    public ImportResult ImportCsv(string csv, Guid plantId, SpecService? specs = null)
     {
         var lines = csv.Replace("\r", string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length < 2)
@@ -175,9 +312,9 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
         var cDue = Col("termin", "liefertermin", "due");
 
         var errors = new List<string>();
-        if (cOrder < 0 || cArticle < 0 || cMachine < 0 || cQuantity < 0 || cCycle < 0)
+        if (cOrder < 0 || cArticle < 0 || cMachine < 0 || cQuantity < 0)
         {
-            return new ImportResult(0, 0, ["Pflichtspalten fehlen: Auftrag, Artikel, Maschine, Sollmenge, Solltakt."]);
+            return new ImportResult(0, 0, ["Pflichtspalten fehlen: Auftrag, Artikel, Maschine, Sollmenge."]);
         }
 
         int created = 0, updated = 0;
@@ -194,11 +331,12 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
                 var tool = cTool >= 0 && Cell(cTool).Length > 0
                     ? data.Tools.All().FirstOrDefault(t => t.Number == Cell(cTool) && t.PlantId == plantId)
                     : null;
+                // Fehlende Werte (0) ergänzt Create aus den Fertigungsdaten.
                 var multiplier = cMultiplier >= 0 && Cell(cMultiplier).Length > 0
                     ? int.Parse(Cell(cMultiplier), CultureInfo.InvariantCulture)
-                    : tool?.Multiplier ?? 1;
+                    : specs is null ? tool?.Multiplier ?? 1 : 0;
                 var quantity = (long)ParseNumber(Cell(cQuantity));
-                var cycle = TimeSpan.FromSeconds(ParseNumber(Cell(cCycle)));
+                var cycle = cCycle >= 0 && Cell(cCycle).Length > 0 ? TimeSpan.FromSeconds(ParseNumber(Cell(cCycle))) : TimeSpan.Zero;
                 DateTimeOffset? due = cDue >= 0 && DateTimeOffset.TryParse(Cell(cDue), CultureInfo.GetCultureInfo("de-DE"), DateTimeStyles.AssumeLocal, out var d) ? d : null;
                 var operation = cOperation >= 0 ? Cell(cOperation) : null;
 
@@ -216,7 +354,7 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
                     DueDate = due,
                     Source = OrderSource.Erp,
                 };
-                Create(order);
+                Create(order, specs);
                 if (existing is null)
                 {
                     created++;

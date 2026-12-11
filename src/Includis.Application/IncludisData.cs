@@ -23,14 +23,13 @@ public sealed record SystemSettings(Guid Id) : IEntity
 
     public UnbookedDowntimeMode UnbookedDowntimeMode { get; init; } = UnbookedDowntimeMode.StandardReason;
 
-    /// <summary>E-Mail-Alarm, wenn ein Stillstand länger als so viele Minuten ungebucht bleibt; 0 = aus.</summary>
+    /// <summary>Benachrichtigung, wenn ein Stillstand länger als so viele Minuten ungebucht bleibt; 0 = aus.</summary>
     public int UnbookedDowntimeAlertMinutes { get; init; } = 30;
-
-    public List<string> AlertRecipients { get; init; } = [];
 
     public string DefaultLanguage { get; init; } = "de";
 
-    public TerminalLoginOptions TerminalLogin { get; init; } = new();
+    /// <summary>Anmeldung am Werkstatt-Terminal, zentral für alle Terminals festgelegt.</summary>
+    public TerminalLoginMode TerminalLogin { get; init; } = TerminalLoginMode.PersonnelNumber;
 
     /// <summary>Erwartete Leistung für die Plantafel (0,85 = 85 % des Soll-Takts).</summary>
     public double PlanningPerformance { get; init; } = 0.85;
@@ -54,18 +53,22 @@ public enum ErpFeedbackMode
     Webhook,
 }
 
-/// <summary>Welche Anmeldearten am Werkstatt-Terminal erlaubt sind.</summary>
-public sealed record TerminalLoginOptions
+/// <summary>
+/// Anmeldung am Werkstatt-Terminal. Wird zentral für die Installation festgelegt; der Bediener wählt nicht.
+/// </summary>
+public enum TerminalLoginMode
 {
-    public bool Badge { get; init; } = true;
+    /// <summary>Nur Personalnummer.</summary>
+    PersonnelNumber,
 
-    public bool Password { get; init; } = true;
+    /// <summary>Ausweis (RFID-Code vom Leser).</summary>
+    Badge,
 
-    /// <summary>Nur Personalnummer, ohne Kennwort.</summary>
-    public bool PersonnelNumber { get; init; } = true;
+    /// <summary>Benutzername und Kennwort.</summary>
+    Password,
 
-    /// <summary>Terminal ohne Anmeldung: Buchungen ohne Person, alle Werkstatt-Tätigkeiten erlaubt.</summary>
-    public bool Anonymous { get; init; }
+    /// <summary>Ohne Anmeldung: Buchungen ohne Person, alle Werkstatt-Tätigkeiten erlaubt.</summary>
+    None,
 }
 
 /// <summary>Liefert den Speicher je Entitätstyp (Dateien, Arbeitsspeicher, später EF Core).</summary>
@@ -115,6 +118,20 @@ public sealed class IncludisData(IRepositoryFactory repositories, ISignalStore s
     public IRepository<MaintenancePlan> MaintenancePlans { get; } = repositories.For<MaintenancePlan>();
 
     public IRepository<LabelTemplate> LabelTemplates { get; } = repositories.For<LabelTemplate>();
+
+    public IRepository<MachineGroup> Groups { get; } = repositories.For<MachineGroup>();
+
+    public IRepository<ProductionSpec> Specs { get; } = repositories.For<ProductionSpec>();
+
+    public IRepository<ProductionBooking> ProductionBookings { get; } = repositories.For<ProductionBooking>();
+
+    public IRepository<NotificationChannel> NotificationChannels { get; } = repositories.For<NotificationChannel>();
+
+    public IRepository<NotificationRule> NotificationRules { get; } = repositories.For<NotificationRule>();
+
+    public IRepository<NotificationLogEntry> NotificationLog { get; } = repositories.For<NotificationLogEntry>();
+
+    public IRepository<ReportSubscription> Reports { get; } = repositories.For<ReportSubscription>();
 
     public IRepository<LabelPrinter> LabelPrinters { get; } = repositories.For<LabelPrinter>();
 

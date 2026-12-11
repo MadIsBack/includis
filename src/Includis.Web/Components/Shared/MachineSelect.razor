@@ -1,0 +1,48 @@
+@inject IncludisData Data
+@inject GroupService Groups
+
+@* Auswahl „Alle“, Gruppen (als Baum eingerückt, inkl. Untergruppen) oder einzelne Maschine. Wert: "*", "group:{id}" oder Maschinennummer. *@
+<select id="@Id" class="form-select" value="@Value" @onchange="Changed" aria-label="Maschine oder Gruppe">
+    @if (AllowAll)
+    {
+        <option value="*">Alle Arbeitsplätze</option>
+    }
+    @if (Groups.Tree() is { Count: > 0 } tree)
+    {
+        <optgroup label="Gruppen">
+            @foreach (var n in tree)
+            {
+                <option value="group:@n.Group.Id">@(new string(' ', n.Depth * 3))@n.Group.Name</option>
+            }
+        </optgroup>
+    }
+    <optgroup label="Arbeitsplätze">
+        @foreach (var m in Data.Machines.All().OrderBy(m => m.Number))
+        {
+            <option value="@m.Number">@m.Number · @m.Name</option>
+        }
+    </optgroup>
+</select>
+
+@code {
+    [Parameter] public string Value { get; set; } = "*";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public bool AllowAll { get; set; } = true;
+    [Parameter] public string? Id { get; set; }
+
+    private async Task Changed(ChangeEventArgs e)
+    {
+        Value = e.Value?.ToString() ?? "*";
+        await ValueChanged.InvokeAsync(Value);
+        await OnChanged.InvokeAsync();
+    }
+
+    /// <summary>Löst eine Auswahl in Maschinen auf.</summary>
+    public static List<Machine> Resolve(string selection, IncludisData data, GroupService groups) => selection switch
+    {
+        "*" or "" => [.. data.Machines.All().OrderBy(m => m.Number)],
+        var s when s.StartsWith("group:", StringComparison.Ordinal) && Guid.TryParse(s[6..], out var g) => [.. groups.MachinesOf(g)],
+        var s => [.. data.Machines.All().Where(m => m.Number == s)],
+    };
+}

@@ -29,21 +29,20 @@
         <div class="form-text">In beiden Fällen senkt die Zeit die Verfügbarkeit. Ein Standardgrund kann nachträglich ersetzt werden.</div>
     </div>
     <div class="mb-3">
-        <label class="form-label">E-Mail-Alarm bei ungebuchtem Stillstand ab [min] (0 = aus)</label>
+        <label class="form-label">Benachrichtigung bei ungebuchtem Stillstand ab [min] (0 = aus)</label>
         <input class="form-control" type="number" min="0" @bind="alertMinutes" />
+        <div class="form-text">Wer wie benachrichtigt wird (E-Mail, SMS, WhatsApp, Teams …), steht unter <a href="benachrichtigungen">Benachrichtigungen</a>.</div>
     </div>
     <div class="mb-3">
-        <label class="form-label">Empfänger der Alarme (eine Adresse je Zeile)</label>
-        <textarea class="form-control" rows="3" @bind="recipients"></textarea>
-        <div class="form-text">Der Mailserver wird in appsettings.json unter Includis:Smtp eingetragen.</div>
-    </div>
-    <div class="mb-3">
-        <label class="form-label">Anmeldung am Werkstatt-Terminal</label>
-        <div class="form-check"><input class="form-check-input" type="checkbox" id="lb" @bind="loginBadge" /><label class="form-check-label" for="lb">Ausweis (RFID-Code)</label></div>
-        <div class="form-check"><input class="form-check-input" type="checkbox" id="lp" @bind="loginPassword" /><label class="form-check-label" for="lp">Benutzername und Kennwort</label></div>
-        <div class="form-check"><input class="form-check-input" type="checkbox" id="ln" @bind="loginPersonnel" /><label class="form-check-label" for="ln">Nur Personalnummer (ohne Kennwort)</label></div>
-        <div class="form-check"><input class="form-check-input" type="checkbox" id="la" @bind="loginAnonymous" /><label class="form-check-label" for="la">Ohne Anmeldung buchen erlauben</label></div>
-        <div class="form-text">Ohne Anmeldung sind alle Werkstatt-Tätigkeiten für jeden am Terminal möglich; Buchungen tragen dann keinen Namen. Die Personalnummer ist leicht zu erraten und schützt nur gegen Versehen, nicht gegen Missbrauch.</div>
+        <label class="form-label">Anmeldung am Werkstatt-Terminal (gilt für alle Terminals)</label>
+        @foreach (var (mode, label) in LoginModes)
+        {
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="loginmode" id="lm-@mode" checked="@(loginMode == mode)" @onchange="() => loginMode = mode" />
+                <label class="form-check-label" for="lm-@mode">@label</label>
+            </div>
+        }
+        <div class="form-text">Die Anmeldeart legt die Verwaltung fest, nicht der Bediener. Ohne Anmeldung sind alle Werkstatt-Tätigkeiten für jeden möglich, Buchungen tragen keinen Namen. Die Personalnummer schützt nur gegen Versehen, nicht gegen Missbrauch.</div>
     </div>
     <div class="mb-3">
         <label class="form-label">Standardsprache</label>
@@ -84,12 +83,16 @@
     private ScrapMode scrapMode;
     private UnbookedDowntimeMode unbooked;
     private int alertMinutes;
-    private string recipients = string.Empty;
+    private TerminalLoginMode loginMode;
+
+    private static readonly (TerminalLoginMode, string)[] LoginModes =
+    [
+        (TerminalLoginMode.PersonnelNumber, "Personalnummer (Zifferntastatur am Bildschirm)"),
+        (TerminalLoginMode.Badge, "Ausweis (RFID-Leser)"),
+        (TerminalLoginMode.Password, "Benutzername und Kennwort"),
+        (TerminalLoginMode.None, "Ohne Anmeldung"),
+    ];
     private string language = "de";
-    private bool loginBadge;
-    private bool loginPassword;
-    private bool loginPersonnel;
-    private bool loginAnonymous;
     private string? message;
     private int planningPercent;
     private int cycleTaskCount;
@@ -103,12 +106,8 @@
         scrapMode = s.ScrapMode;
         unbooked = s.UnbookedDowntimeMode;
         alertMinutes = s.UnbookedDowntimeAlertMinutes;
-        recipients = string.Join('\n', s.AlertRecipients);
         language = s.DefaultLanguage;
-        loginBadge = s.TerminalLogin.Badge;
-        loginPassword = s.TerminalLogin.Password;
-        loginPersonnel = s.TerminalLogin.PersonnelNumber;
-        loginAnonymous = s.TerminalLogin.Anonymous;
+        loginMode = s.TerminalLogin;
         planningPercent = (int)Math.Round(s.PlanningPerformance * 100);
         cycleTaskCount = s.CycleToleranceTaskCount;
         erpMode = s.ErpFeedbackMode;
@@ -123,12 +122,8 @@
             ScrapMode = scrapMode,
             UnbookedDowntimeMode = unbooked,
             UnbookedDowntimeAlertMinutes = Math.Max(0, alertMinutes),
-            AlertRecipients = [.. recipients.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
             DefaultLanguage = language,
-            TerminalLogin = new TerminalLoginOptions
-            {
-                Badge = loginBadge, Password = loginPassword, PersonnelNumber = loginPersonnel, Anonymous = loginAnonymous,
-            },
+            TerminalLogin = loginMode,
             PlanningPerformance = Math.Clamp(planningPercent, 10, 150) / 100.0,
             CycleToleranceTaskCount = Math.Clamp(cycleTaskCount, 1, 1000),
             ErpFeedbackMode = erpMode,
