@@ -1,0 +1,265 @@
+@page "/stammdaten/erweitert"
+@attribute [Authorize(Policy = Activities.MasterDataEdit)]
+@rendermode InteractiveServer
+@inject IncludisData Data
+@inject DocumentService Documents
+@inject MasterDataImportService Importer
+@inject DocumentLinks Links
+
+<PageTitle>Weitere Stammdaten – INCLUDIS 10.1</PageTitle>
+
+<PageHeader Title="Kanäle, Etiketten, Import" Description="Messkanäle für Prozess- und Energiedaten, Etikettenvorlagen und Drucker, Zeichnungen je Artikel und Stammdaten-Import aus CSV." />
+
+<ul class="nav nav-tabs mb-3">
+    @foreach (var t in tabs)
+    {
+        <li class="nav-item"><button class="nav-link @(tab == t ? "active" : string.Empty)" @onclick="() => { tab = t; message = null; }">@t</button></li>
+    }
+</ul>
+
+@if (message is not null)
+{
+    <div class="alert alert-@(isError ? "danger" : "success") py-2" style="white-space: pre-wrap">@message</div>
+}
+
+@switch (tab)
+{
+    case "Messkanäle":
+        <p class="text-muted small">Prozesswerte (Temperatur, Druck …) mit Grenzen; außerhalb entsteht eine Aufgabe und ein Alarm. Energiezähler liefern Zählerstände in kWh. Der Name muss dem Kanal der Datenerfassung entsprechen.</p>
+        <section class="surface p-0"><div class="table-wrap">
+        <table class="table table-sm align-middle">
+            <thead><tr><th>Maschine</th><th>Name</th><th>Einheit</th><th>Art</th><th>Min</th><th>Max</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var c in channels)
+                {
+                    <tr>
+                        <td><select class="form-select form-select-sm" @bind="c.MachineId">@foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Id">@m.Number</option> }</select></td>
+                        <td><input class="form-control form-control-sm" @bind="c.Name" /></td>
+                        <td><input class="form-control form-control-sm" style="width: 6rem" @bind="c.Unit" /></td>
+                        <td><select class="form-select form-select-sm" @bind="c.Kind"><option value="@ChannelKind.Process">Prozesswert</option><option value="@ChannelKind.EnergyCounter">Energiezähler</option></select></td>
+                        <td><input class="form-control form-control-sm" style="width: 6rem" @bind="c.Min" /></td>
+                        <td><input class="form-control form-control-sm" style="width: 6rem" @bind="c.Max" /></td>
+                        <td class="text-nowrap">
+                            <button class="btn btn-sm btn-success" @onclick="() => SaveChannel(c)">Speichern</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteChannel(c)">Löschen</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        </div></section>
+        <button class="btn btn-outline-primary" @onclick="AddChannel">Kanal hinzufügen</button>
+        break;
+
+    case "Etiketten":
+        <p class="text-muted small">Vorlagen in ZPL (Zebra und kompatible Drucker). Platzhalter: @string.Join(" ", LabelService.Placeholders)</p>
+        @foreach (var l in labels)
+        {
+            <div class="card p-3 mb-3">
+                <div class="d-flex gap-2 mb-2">
+                    <input class="form-control" @bind="l.Name" placeholder="Name" />
+                    <button class="btn btn-success" @onclick="() => SaveLabel(l)">Speichern</button>
+                    <button class="btn btn-outline-danger" @onclick="() => DeleteLabel(l)">Löschen</button>
+                </div>
+                <textarea class="form-control font-monospace small" rows="8" @bind="l.Content"></textarea>
+            </div>
+        }
+        <button class="btn btn-outline-primary mb-4" @onclick="AddLabel">Vorlage hinzufügen</button>
+
+        <h2 class="h6">Drucker (Rohdaten über TCP, meist Port 9100)</h2>
+        <section class="surface p-0"><div class="table-wrap">
+        <table class="table table-sm align-middle">
+            <thead><tr><th>Name</th><th>Adresse</th><th>Port</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var p in printers)
+                {
+                    <tr>
+                        <td><input class="form-control form-control-sm" @bind="p.Name" /></td>
+                        <td><input class="form-control form-control-sm" @bind="p.Host" /></td>
+                        <td><input class="form-control form-control-sm" style="width: 6rem" type="number" @bind="p.Port" /></td>
+                        <td class="text-nowrap">
+                            <button class="btn btn-sm btn-success" @onclick="() => SavePrinter(p)">Speichern</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeletePrinter(p)">Löschen</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        </div></section>
+        <button class="btn btn-outline-primary" @onclick="AddPrinter">Drucker hinzufügen</button>
+        break;
+
+    case "Zeichnungen":
+        <p class="text-muted small">Zeichnungen, Prüfanweisungen und Bilder (PDF, PNG, JPG) je Artikel. Am Werkstatt-Terminal erscheinen sie beim laufenden Auftrag.</p>
+        <div class="row g-2 align-items-end mb-3" style="max-width: 60rem">
+            <div class="col-md-3">
+                <label class="form-label">Artikel</label>
+                <select class="form-select" @bind="docArticle">@foreach (var a in Data.Articles.All().OrderBy(a => a.Number)) { <option value="@a.Id">@a.Number · @a.Name</option> }</select>
+            </div>
+            <div class="col-md-3"><label class="form-label">Bezeichnung</label><input class="form-control" @bind="docName" placeholder="z. B. Zeichnung Rev. C" /></div>
+            <div class="col-md-4"><label class="form-label">Datei (max. 20 MB)</label><InputFile class="form-control" OnChange="Upload" accept=".pdf,.png,.jpg,.jpeg" /></div>
+        </div>
+        <section class="surface p-0"><div class="table-wrap">
+        <table class="table table-sm align-middle">
+            <thead><tr><th>Artikel</th><th>Bezeichnung</th><th>Datei</th><th>Hochgeladen</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var d in Data.Documents.All().OrderBy(d => d.ArticleId).ThenBy(d => d.Name))
+                {
+                    <tr>
+                        <td>@(d.ArticleId is { } aid ? Data.Articles.Get(aid)?.Number : "–")</td>
+                        <td><a href="@Links.Create(d.Id)" target="_blank">@d.Name</a></td>
+                        <td>@d.FileName</td>
+                        <td>@Fmt.Local(d.UploadedAt)</td>
+                        <td><button class="btn btn-sm btn-outline-danger" @onclick="() => Documents.Delete(d.Id)">Löschen</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        </div></section>
+        break;
+
+    case "Import":
+        <p class="text-muted small">CSV mit Semikolon, erste Zeile Spaltenköpfe. Vorhandene Einträge werden über die Nummer erkannt und aktualisiert. Geeignet für die Übernahme aus INCLUDIS 8.5 oder aus dem ERP.</p>
+        <div class="row g-2 mb-2" style="max-width: 60rem">
+            <div class="col-md-4">
+                <select class="form-select" @bind="importKind" @bind:after="() => { importText = MasterDataImportService.Template(importKind) + Environment.NewLine; }">
+                    <option value="@MasterDataKind.Machines">Maschinen</option>
+                    <option value="@MasterDataKind.Tools">Werkzeuge</option>
+                    <option value="@MasterDataKind.Articles">Artikel</option>
+                    <option value="@MasterDataKind.DowntimeReasons">Stillstandsgründe</option>
+                    @if (canManageUsers)
+                    {
+                        <option value="@MasterDataKind.Users">Benutzer</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-5"><InputFile class="form-control" OnChange="LoadCsv" accept=".csv,.txt" /></div>
+            <div class="col-md-3"><button class="btn btn-primary w-100" @onclick="Import">Importieren</button></div>
+        </div>
+        <textarea class="form-control font-monospace small" rows="12" style="max-width: 60rem" @bind="importText"></textarea>
+        break;
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private readonly string[] tabs = ["Messkanäle", "Etiketten", "Zeichnungen", "Import"];
+    private string tab = "Messkanäle";
+    private string? message;
+    private bool isError;
+    private bool canManageUsers;
+
+    private sealed class ChannelRow { public Guid Id; public Guid MachineId { get; set; } public string Name { get; set; } = ""; public string Unit { get; set; } = ""; public ChannelKind Kind { get; set; } public double? Min { get; set; } public double? Max { get; set; } }
+    private sealed class LabelRow { public Guid Id; public string Name { get; set; } = ""; public string Content { get; set; } = LabelService.ExampleZpl; }
+    private sealed class PrinterRow { public Guid Id; public string Name { get; set; } = ""; public string Host { get; set; } = ""; public int Port { get; set; } = 9100; }
+
+    private List<ChannelRow> channels = [];
+    private List<LabelRow> labels = [];
+    private List<PrinterRow> printers = [];
+    private Guid docArticle;
+    private string? docName;
+    private MasterDataKind importKind = MasterDataKind.Machines;
+    private string importText = MasterDataImportService.Template(MasterDataKind.Machines) + Environment.NewLine;
+
+    protected override async Task OnInitializedAsync()
+    {
+        canManageUsers = (await AuthState).User.HasClaim(ClaimNames.Activity, Activities.UsersManage);
+        docArticle = Data.Articles.All().OrderBy(a => a.Number).Select(a => a.Id).FirstOrDefault();
+        channels = [.. Data.Channels.All().OrderBy(c => Data.Machines.Get(c.MachineId)?.Number).ThenBy(c => c.Name)
+            .Select(c => new ChannelRow { Id = c.Id, MachineId = c.MachineId, Name = c.Name, Unit = c.Unit, Kind = c.Kind, Min = c.Min, Max = c.Max })];
+        labels = [.. Data.LabelTemplates.All().OrderBy(l => l.Name).Select(l => new LabelRow { Id = l.Id, Name = l.Name, Content = l.Content })];
+        printers = [.. Data.LabelPrinters.All().OrderBy(p => p.Name).Select(p => new PrinterRow { Id = p.Id, Name = p.Name, Host = p.Host, Port = p.Port })];
+    }
+
+    private void Show(string text, bool error = false) => (message, isError) = (text, error);
+
+    private void AddChannel() => channels.Add(new ChannelRow { Id = Guid.NewGuid(), MachineId = Data.Machines.All().OrderBy(m => m.Number).Select(m => m.Id).FirstOrDefault() });
+
+    private void SaveChannel(ChannelRow c)
+    {
+        if (string.IsNullOrWhiteSpace(c.Name) || c.Min > c.Max)
+        {
+            Show("Name fehlt oder Min ist größer als Max.", true);
+            return;
+        }
+
+        Data.Channels.Save(new ProcessChannel(c.Id, c.MachineId, c.Name.Trim(), c.Unit.Trim(), c.Kind) { Min = c.Min, Max = c.Max });
+        Show($"Kanal {c.Name} gespeichert.");
+    }
+
+    private void DeleteChannel(ChannelRow c)
+    {
+        Data.Channels.Delete(c.Id);
+        channels.Remove(c);
+    }
+
+    private void AddLabel() => labels.Add(new LabelRow { Id = Guid.NewGuid(), Name = "Neue Vorlage" });
+
+    private void SaveLabel(LabelRow l)
+    {
+        Data.LabelTemplates.Save(new LabelTemplate(l.Id, l.Name.Trim(), l.Content));
+        Show($"Vorlage {l.Name} gespeichert.");
+    }
+
+    private void DeleteLabel(LabelRow l)
+    {
+        Data.LabelTemplates.Delete(l.Id);
+        labels.Remove(l);
+    }
+
+    private void AddPrinter() => printers.Add(new PrinterRow { Id = Guid.NewGuid() });
+
+    private void SavePrinter(PrinterRow p)
+    {
+        if (string.IsNullOrWhiteSpace(p.Host) || p.Port is < 1 or > 65535)
+        {
+            Show("Adresse oder Port ungültig.", true);
+            return;
+        }
+
+        Data.LabelPrinters.Save(new LabelPrinter(p.Id, p.Name.Trim(), p.Host.Trim(), p.Port));
+        Show($"Drucker {p.Name} gespeichert.");
+    }
+
+    private void DeletePrinter(PrinterRow p)
+    {
+        Data.LabelPrinters.Delete(p.Id);
+        printers.Remove(p);
+    }
+
+    private async Task Upload(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            await using var stream = e.File.OpenReadStream(20 * 1024 * 1024);
+            var name = string.IsNullOrWhiteSpace(docName) ? Path.GetFileNameWithoutExtension(e.File.Name) : docName.Trim();
+            await Documents.UploadAsync(docArticle, name, e.File.Name, e.File.ContentType, stream, CancellationToken.None);
+            docName = null;
+            Show($"{e.File.Name} hochgeladen.");
+        }
+        catch (Exception ex) when (ex is IncludisException or IOException)
+        {
+            Show(ex.Message, true);
+        }
+    }
+
+    private async Task LoadCsv(InputFileChangeEventArgs e)
+    {
+        using var reader = new StreamReader(e.File.OpenReadStream(5 * 1024 * 1024));
+        importText = await reader.ReadToEndAsync();
+    }
+
+    private void Import()
+    {
+        if (importKind == MasterDataKind.Users && !canManageUsers)
+        {
+            Show("Für den Benutzerimport fehlt die Berechtigung „Benutzer verwalten“.", true);
+            return;
+        }
+
+        var plant = Data.Plants.All().Select(p => p.Id).FirstOrDefault();
+        var r = Importer.Import(importKind, importText, plant);
+        Show($"{r.Created} angelegt, {r.Updated} aktualisiert." + (r.Errors.Count > 0 ? "\n" + string.Join('\n', r.Errors) : string.Empty), r.Errors.Count > 0);
+    }
+}

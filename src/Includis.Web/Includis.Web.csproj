@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>Includis.Web</RootNamespace>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Includis.Infrastructure\Includis.Infrastructure.csproj" />
+    <ProjectReference Include="..\Includis.Contracts\Includis.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Localization\texts.*.json" WithCulture="false" LogicalName="Includis.Web.Localization.%(Filename)%(Extension)" />
+    <Content Remove="Localization\texts.*.json" />
+  </ItemGroup>
+
+</Project>

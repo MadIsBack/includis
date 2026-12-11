@@ -1,0 +1,130 @@
+@page "/uebersicht"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject IShopfloorApi Api
+
+<PageTitle>Maschinenübersicht – INCLUDIS 10.1</PageTitle>
+
+<PageHeader Title="Maschinenübersicht" Description="Alle Arbeitsplätze mit Zustand, Auftrag, Fortschritt und Schichtkennzahlen in einer Tabelle. Spaltenköpfe sortieren. Aktualisiert alle 10 Sekunden.">
+    <Actions>
+        <div style="min-width: 240px"><MachineSelect @bind-Value="selection" OnChanged="Load" /></div>
+        <div class="segmented" role="group" aria-label="Filter" style="min-width: 300px">
+            <button class="@(filter == "all" ? "on" : string.Empty)" style="min-height: 32px; font-size: 14px" @onclick='() => filter = "all"'>Alle</button>
+            <button class="@(filter == "attention" ? "on" : string.Empty)" style="min-height: 32px; font-size: 14px" @onclick='() => filter = "attention"'>Mit Hinweis</button>
+            <button class="@(filter == "stopped" ? "on" : string.Empty)" style="min-height: 32px; font-size: 14px" @onclick='() => filter = "stopped"'>Stehen</button>
+        </div>
+    </Actions>
+</PageHeader>
+
+@{
+    var shown = Sorted(rows.Where(r => filter switch
+    {
+        "attention" => r.Level >= Level.Warning,
+        "stopped" => !r.Running,
+        _ => true,
+    })).ToList();
+}
+
+<section class="surface p-0">
+    <div class="table-wrap">
+        <table class="table overview">
+            <thead>
+                <tr>
+                    @foreach (var (key, label, num) in Columns)
+                    {
+                        <th class="@(num ? "num" : string.Empty)" aria-sort="@(sort == key ? (desc ? "descending" : "ascending") : "none")">
+                            <button class="btn btn-subtle p-0" style="min-height: 0; font-size: 12px; font-weight: 600; color: var(--n-fg2)" @onclick="() => Sort(key)">@label @(sort == key ? (desc ? "▼" : "▲") : string.Empty)</button>
+                        </th>
+                    }
+                    <th>Hinweise</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in shown)
+                {
+                    <tr class="@(r.Level == Level.Alarm ? "is-alarm" : string.Empty)">
+                        <td><a href="werkstatt?maschine=@r.Number"><strong>@r.Number</strong></a> <span class="caption">@r.Group@(r.Manual ? " · Hand" : string.Empty)</span><span class="caption ell" title="@r.Name">@r.Name</span></td>
+                        <td><span class="state @MachineView.Css(r.StateLevel)">@r.StateText</span><div class="caption">@r.Since</div></td>
+                        <td>@if (r.OrderNumber is not null) { <strong>@r.OrderNumber</strong> <div class="caption">@r.ArticleNumber@(r.AlsoOn.Count > 0 ? $" · auch {string.Join(", ", r.AlsoOn)}" : string.Empty)</div> } else { <span class="caption">–</span> }</td>
+                        <td class="num">@(r.TargetQuantity is { } tq ? Fmt.Number(tq) : "–")</td>
+                        <td class="num">@(r.OrderNumber is null ? "–" : Fmt.Number(r.Good))</td>
+                        <td>
+                            @if (r.Progress is { } p)
+                            {
+                                <div class="meter"><span class="track"><span class="fill" style="width: @((int)Math.Min(100, p * 100))%"></span></span><span class="val" style="width: 40px">@((int)Math.Min(999, p * 100)) %</span></div>
+                            }
+                        </td>
+                        <td class="num">@(r.LastCycleSeconds is { } c ? Fmt.Dec(c, "0.0") : "–")<span class="caption"> / @(r.TargetCycleSeconds is { } tc ? Fmt.Dec(tc, "0.#") : "–")</span></td>
+                        <td class="num"><strong>@Fmt.Percent(r.Oee)</strong></td>
+                        <td class="num">@Fmt.Percent(r.Availability)</td>
+                        <td class="num">@Fmt.Percent(r.Performance)</td>
+                        <td class="num">@Fmt.Number(r.PartsShift)</td>
+                        <td class="caption">@r.Worker</td>
+                        <td class="wrap">@foreach (var i in r.Issues) { <div class="issue @MachineView.Css(i.Level)">@i.Text</div> }</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (shown.Count == 0)
+    {
+        <div class="empty"><strong>Keine Arbeitsplätze</strong>für diesen Filter.</div>
+    }
+</section>
+
+@code {
+    private static readonly (string Key, string Label, bool Num)[] Columns =
+    [
+        ("machine", "Arbeitsplatz", false), ("state", "Zustand", false), ("order", "Auftrag", false),
+        ("target", "Soll", true), ("good", "Gut", true), ("progress", "Fortschritt", false), ("cycle", "Takt ist/soll", true),
+        ("oee", "OEE", true), ("avail", "Verf.", true), ("perf", "Leist.", true), ("parts", "Teile Schicht", true), ("worker", "Werker", false),
+    ];
+
+    private string selection = Selection.All;
+    private string filter = "all";
+    private string sort = "machine";
+    private bool desc;
+    private IReadOnlyList<OverviewRow> rows = [];
+    private Timer? timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+        timer = new Timer(_ => InvokeAsync(async () =>
+        {
+            await Load();
+            StateHasChanged();
+        }), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+    }
+
+    public void Dispose() => timer?.Dispose();
+
+    private async Task Load() => rows = await Api.OverviewAsync(selection);
+
+    private void Sort(string key)
+    {
+        desc = sort == key && !desc;
+        sort = key;
+    }
+
+    private IEnumerable<OverviewRow> Sorted(IEnumerable<OverviewRow> source)
+    {
+        Func<OverviewRow, object?> k = sort switch
+        {
+            "state" => r => (int)r.StateLevel * 10 + (r.Running ? 0 : 1),
+            "order" => r => r.OrderNumber,
+            "target" => r => r.TargetQuantity ?? -1,
+            "good" => r => r.Good,
+            "progress" => r => r.Progress ?? -1,
+            "cycle" => r => r.LastCycleSeconds ?? -1,
+            "oee" => r => r.Oee ?? -1,
+            "avail" => r => r.Availability ?? -1,
+            "perf" => r => r.Performance ?? -1,
+            "parts" => r => r.PartsShift,
+            "worker" => r => r.Worker,
+            _ => r => r.Number,
+        };
+        return desc ? source.OrderByDescending(k) : source.OrderBy(k);
+    }
+}

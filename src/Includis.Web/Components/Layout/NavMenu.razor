@@ -1,0 +1,63 @@
+@inject TaskService Tasks
+
+<AuthorizeView>
+    <div class="nav-group">
+        <div class="nav-group-title">Produktion</div>
+        <div class="nav-item"><NavLink href="" Match="NavLinkMatch.All"><Icon Name="grid" /> Leitstand</NavLink></div>
+        <div class="nav-item"><NavLink href="laufzeiten"><Icon Name="gantt" /> Laufzeiten</NavLink></div>
+        <div class="nav-item"><NavLink href="uebersicht"><Icon Name="list" /> Maschinenübersicht</NavLink></div>
+        <div class="nav-item"><NavLink href="werkstatt"><Icon Name="tablet" /> Werkstatt-Terminal</NavLink></div>
+        <div class="nav-item"><NavLink href="aufgaben"><Icon Name="tasks" /> Aufgaben, Wartung @if (openTasks > 0) { <span class="nav-badge">@openTasks</span> }</NavLink></div>
+    </div>
+    <div class="nav-group">
+        <div class="nav-group-title">Planung</div>
+        <div class="nav-item"><NavLink href="auftraege"><Icon Name="list" /> Aufträge</NavLink></div>
+        <div class="nav-item"><NavLink href="plantafel"><Icon Name="gantt" /> Plantafel</NavLink></div>
+    </div>
+</AuthorizeView>
+<AuthorizeView Policy="@Activities.ReportsView">
+    <div class="nav-group">
+        <div class="nav-group-title">Analyse</div>
+        <div class="nav-item"><NavLink href="auswertungen"><Icon Name="chart" /> Auswertungen</NavLink></div>
+        <div class="nav-item"><NavLink href="prozessdaten"><Icon Name="pulse" /> Prozessdaten</NavLink></div>
+        <div class="nav-item"><NavLink href="energie"><Icon Name="bolt" /> Energie</NavLink></div>
+        <div class="nav-item"><NavLink href="berichte"><Icon Name="doc" /> Berichte per E-Mail</NavLink></div>
+        <div class="nav-item"><NavLink href="ki"><Icon Name="sparkle" /> KI-Assistent</NavLink></div>
+    </div>
+</AuthorizeView>
+<AuthorizeView>
+    <div class="nav-group">
+        <div class="nav-group-title">Stammdaten</div>
+        <AuthorizeView Policy="@Activities.MasterDataEdit" Context="md">
+            <div class="nav-item"><NavLink href="stammdaten" Match="NavLinkMatch.All"><Icon Name="database" /> Arbeitsplätze, Artikel</NavLink></div>
+            <div class="nav-item"><NavLink href="stammdaten/gruppen"><Icon Name="grid" /> Gruppen</NavLink></div>
+            <div class="nav-item"><NavLink href="stammdaten/fertigungsdaten"><Icon Name="setup" /> Fertigungsdaten</NavLink></div>
+            <div class="nav-item"><NavLink href="stammdaten/erweitert"><Icon Name="doc" /> Kanäle, Etiketten, Import</NavLink></div>
+        </AuthorizeView>
+        <div class="nav-item"><NavLink href="werkzeuge"><Icon Name="wrench" /> Werkzeuge</NavLink></div>
+        <AuthorizeView Policy="@Activities.CalendarEdit" Context="cal">
+            <div class="nav-item"><NavLink href="kalender"><Icon Name="calendar" /> Kalender</NavLink></div>
+        </AuthorizeView>
+    </div>
+</AuthorizeView>
+<AuthorizeView Policy="@Activities.UsersManage">
+    <div class="nav-group">
+        <div class="nav-group-title">Verwaltung</div>
+        <div class="nav-item"><NavLink href="benutzer"><Icon Name="people" /> Benutzer und Rollen</NavLink></div>
+        <AuthorizeView Policy="@Activities.SettingsEdit" Context="set">
+            <div class="nav-item"><NavLink href="benachrichtigungen"><Icon Name="bell" /> Benachrichtigungen</NavLink></div>
+            <div class="nav-item"><NavLink href="einstellungen"><Icon Name="gear" /> Einstellungen</NavLink></div>
+        </AuthorizeView>
+    </div>
+</AuthorizeView>
+<AuthorizeView>
+    <NotAuthorized>
+        <div class="nav-item"><NavLink href="werkstatt"><Icon Name="tablet" /> Werkstatt-Terminal</NavLink></div>
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    private int openTasks;
+
+    protected override void OnParametersSet() => openTasks = Tasks.Open().Count;
+}

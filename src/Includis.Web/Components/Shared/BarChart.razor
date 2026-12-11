@@ -1,0 +1,48 @@
+@* Säulendiagramm für Quoten (0–100 %): beschriftete Achse, Ziellinie, Werte über den Säulen. *@
+@{
+    const double W = 640, H = 220, L = 40, R = 8, T = 16, B = 28;
+    var n = Math.Max(1, Values.Count);
+    var step = (W - L - R) / n;
+    var bw = Math.Max(2, Math.Min(36, step * 0.7));
+    double Y(double v) => T + (1 - Math.Clamp(v, 0, 1)) * (H - T - B);
+    var labelEvery = Math.Max(1, (int)Math.Ceiling(n / 12.0));
+}
+<svg class="chart" viewBox="0 0 @W @H" width="100%" role="img" aria-label="@AriaLabel">
+    @foreach (var g in new[] { 0.0, 0.25, 0.5, 0.75, 1.0 })
+    {
+        <line class="grid" x1="@F(L)" x2="@F(W - R)" y1="@F(Y(g))" y2="@F(Y(g))" />
+        @((MarkupString)$"<text x=\"{F(L - 6)}\" y=\"{F(Y(g) + 4)}\" text-anchor=\"end\">{g * 100:0} %</text>")
+    }
+    <line class="axis" x1="@F(L)" x2="@F(W - R)" y1="@F(Y(0))" y2="@F(Y(0))" />
+    @for (var i = 0; i < Values.Count; i++)
+    {
+        var x = L + step * i + (step - bw) / 2;
+        if (Values[i] is { } v)
+        {
+            <rect class="bar @(v < Low ? "low" : string.Empty)" x="@F(x)" y="@F(Y(v))" width="@F(bw)" height="@F(Y(0) - Y(v))" rx="2"><title>@Labels[i]: @Fmt.Percent(v)</title></rect>
+            @if (n <= 14)
+            {
+                @((MarkupString)$"<text x=\"{F(x + bw / 2)}\" y=\"{F(Y(v) - 4)}\" text-anchor=\"middle\" style=\"fill:#424242\">{v * 100:0}</text>")
+            }
+        }
+        @if (i % labelEvery == 0)
+        {
+            @((MarkupString)$"<text x=\"{F(x + bw / 2)}\" y=\"{F(H - 10)}\" text-anchor=\"middle\">{System.Net.WebUtility.HtmlEncode(Labels[i])}</text>")
+        }
+    }
+    @if (Target is { } t)
+    {
+        <line class="target" x1="@F(L)" x2="@F(W - R)" y1="@F(Y(t))" y2="@F(Y(t))" />
+        @((MarkupString)$"<text x=\"{F(W - R)}\" y=\"{F(Y(t) - 4)}\" text-anchor=\"end\" style=\"fill:#242424\">Ziel {t * 100:0} %</text>")
+    }
+</svg>
+
+@code {
+    [Parameter] public IReadOnlyList<string> Labels { get; set; } = [];
+    [Parameter] public IReadOnlyList<double?> Values { get; set; } = [];
+    [Parameter] public double? Target { get; set; }
+    [Parameter] public double Low { get; set; } = 0.6;
+    [Parameter] public string AriaLabel { get; set; } = "Diagramm";
+
+    private static string F(double v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+}

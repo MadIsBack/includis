@@ -1,0 +1,245 @@
+@page "/berichte"
+@attribute [Authorize(Policy = Activities.ReportsView)]
+@rendermode InteractiveServer
+@inject IncludisData Data
+@inject ReportService Reports
+@inject IMailSender Mail
+@inject TimeProvider Time
+
+<PageTitle>Berichte – INCLUDIS 10.1</PageTitle>
+
+<PageHeader Title="Berichte per E-Mail" Description="Berichte zu OEE, Stillständen, Aufträgen, Ausschuss und Energie gehen nach Zeitplan als E-Mail mit Tabellen und CSV-Anhängen für Excel an die Empfänger.">
+    <Actions>
+        <button class="btn btn-primary" @onclick="New"><Icon Name="plus" /> Neues Berichtsabo</button>
+    </Actions>
+</PageHeader>
+
+@if (!Mail.IsConfigured)
+{
+    <div class="alert alert-warning mb-3">Es ist noch kein SMTP-Server eingetragen (appsettings.json, Includis:Smtp). Vorschau geht trotzdem; versendet wird erst mit Mailserver.</div>
+}
+
+@if (message is not null)
+{
+    <div class="alert alert-@(isError ? "danger" : "success") mb-3">@message</div>
+}
+
+@if (edit is not null)
+{
+    <section class="surface" style="border-color: var(--brand)">
+        <div class="surface-header"><h2>@(Data.Reports.Get(edit.Id) is null ? "Neues Berichtsabo" : edit.Name)</h2></div>
+        <div class="row g-3 mb-3">
+            <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" placeholder="z. B. Tagesbericht Pressen" @bind="edit.Name" /></div>
+            <div class="col-md-4"><label class="form-label">Arbeitsplätze</label><ScopeEditor MachineIds="edit.MachineIds" GroupIds="edit.GroupIds" /></div>
+            <div class="col-md-2 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" id="ren" @bind="edit.Enabled" /><label class="form-check-label" for="ren">aktiv</label></div></div>
+            <div class="col-md-2 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" id="csv" @bind="edit.AttachCsv" /><label class="form-check-label" for="csv">CSV anhängen</label></div></div>
+        </div>
+        <label class="form-label">Inhalt</label>
+        <div class="d-flex flex-wrap gap-3 mb-3">
+            @foreach (var k in Enum.GetValues<ReportKind>())
+            {
+                <label class="d-flex gap-2 align-items-center"><input type="checkbox" class="form-check-input m-0" checked="@edit.Kinds.Contains(k)" @onchange="e => ToggleKind(k, e)" /> @ReportService.KindName(k)</label>
+            }
+        </div>
+        <div class="row g-3 mb-3">
+            <div class="col-md-3"><label class="form-label">Zeitraum</label><select class="form-select" @bind="edit.Period">@foreach (var p in Enum.GetValues<ReportPeriod>()) { <option value="@p">@ReportService.PeriodName(p)</option> }</select></div>
+            <div class="col-md-3"><label class="form-label">Versand</label><select class="form-select" @bind="edit.Schedule">@foreach (var s in Enum.GetValues<ReportSchedule>()) { <option value="@s">@ReportService.ScheduleName(s)</option> }</select></div>
+            @if (edit.Schedule != ReportSchedule.AfterShift)
+            {
+                <div class="col-md-2"><label class="form-label">Uhrzeit</label><input class="form-control" type="time" @bind="edit.SendAt" /></div>
+            }
+            @if (edit.Schedule == ReportSchedule.Weekly)
+            {
+                <div class="col-md-2"><label class="form-label">Wochentag</label><select class="form-select" @bind="edit.WeekDay">@foreach (var (d, n) in Days) { <option value="@d">@n</option> }</select></div>
+            }
+        </div>
+        <label class="form-label">Empfänger (eine E-Mail-Adresse je Zeile)</label>
+        <textarea class="form-control mb-3" rows="3" style="max-width: 520px" @bind="edit.Recipients"></textarea>
+        <div class="d-flex gap-2">
+            <button class="btn btn-primary" @onclick="Save">Speichern</button>
+            <button class="btn btn-outline-secondary" @onclick="Preview">Vorschau</button>
+            <button class="btn btn-outline-secondary" @onclick="() => { edit = null; preview = null; }">Abbrechen</button>
+            @if (Data.Reports.Get(edit.Id) is not null)
+            {
+                <button class="btn btn-outline-danger ms-auto" @onclick="Delete">Löschen</button>
+            }
+        </div>
+    </section>
+}
+
+<section class="surface p-0">
+    @if (Data.Reports.All().Count == 0)
+    {
+        <div class="empty"><strong>Noch keine Berichtsabos</strong>Zum Beispiel: Tagesbericht OEE und Stillstände jeden Morgen um 6:30 Uhr an die Produktionsleitung.</div>
+    }
+    else
+    {
+        <table class="table">
+            <thead><tr><th>Bericht</th><th>Inhalt</th><th>Zeitraum</th><th>Versand</th><th>Empfänger</th><th>Zuletzt</th><th class="row-actions"></th></tr></thead>
+            <tbody>
+                @foreach (var r in Data.Reports.All().OrderBy(r => r.Name))
+                {
+                    <tr>
+                        <td><strong>@r.Name</strong> @if (!r.Enabled) { <span class="tag">aus</span> }</td>
+                        <td class="caption">@string.Join(", ", r.Kinds.Select(ReportService.KindName))</td>
+                        <td>@ReportService.PeriodName(r.Period)</td>
+                        <td>@ReportService.ScheduleName(r.Schedule)@(r.Schedule == ReportSchedule.AfterShift ? string.Empty : $", {r.SendAt:HH\\:mm}")@(r.Schedule == ReportSchedule.Weekly ? $", {Days.First(d => d.Day == r.WeekDay).Name}" : string.Empty)</td>
+                        <td class="caption">@string.Join(", ", r.Recipients)</td>
+                        <td class="caption">@(r.LastSentAt is { } l ? Fmt.Local(l) : "–")</td>
+                        <td class="row-actions">
+                            <button class="btn btn-sm btn-subtle" @onclick="() => ShowPreview(r)">Vorschau</button>
+                            <button class="btn btn-sm btn-subtle" disabled="@sending" @onclick="() => SendNow(r)">Jetzt senden</button>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(r)">Bearbeiten</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+@if (preview is not null)
+{
+    <section class="surface">
+        <div class="surface-header"><h2>Vorschau</h2><span class="caption">@preview.Subject · @preview.Attachments.Count CSV-Anhänge</span></div>
+        <div class="report-preview">@((MarkupString)preview.Html)</div>
+    </section>
+}
+
+@code {
+    private static readonly (DayOfWeek Day, string Name)[] Days =
+    [
+        (DayOfWeek.Monday, "Montag"), (DayOfWeek.Tuesday, "Dienstag"), (DayOfWeek.Wednesday, "Mittwoch"), (DayOfWeek.Thursday, "Donnerstag"),
+        (DayOfWeek.Friday, "Freitag"), (DayOfWeek.Saturday, "Samstag"), (DayOfWeek.Sunday, "Sonntag"),
+    ];
+
+    private sealed class Edit_
+    {
+        public Guid Id;
+        public string Name { get; set; } = string.Empty;
+        public List<ReportKind> Kinds = [ReportKind.Oee, ReportKind.Downtimes];
+        public ReportPeriod Period { get; set; } = ReportPeriod.Yesterday;
+        public ReportSchedule Schedule { get; set; } = ReportSchedule.Daily;
+        public TimeOnly SendAt { get; set; } = new(6, 30);
+        public DayOfWeek WeekDay { get; set; } = DayOfWeek.Monday;
+        public List<Guid> MachineIds = [];
+        public List<Guid> GroupIds = [];
+        public string Recipients { get; set; } = string.Empty;
+        public bool AttachCsv { get; set; } = true;
+        public bool Enabled { get; set; } = true;
+        public DateTimeOffset? LastSentAt;
+    }
+
+    private Edit_? edit;
+    private ReportContent? preview;
+    private bool sending;
+    private string? message;
+    private bool isError;
+
+    private void New()
+    {
+        edit = new Edit_ { Id = Guid.NewGuid() };
+        preview = null;
+    }
+
+    private void Edit(ReportSubscription r)
+    {
+        edit = new Edit_
+        {
+            Id = r.Id, Name = r.Name, Kinds = [.. r.Kinds], Period = r.Period, Schedule = r.Schedule, SendAt = r.SendAt, WeekDay = r.WeekDay,
+            MachineIds = [.. r.MachineIds], GroupIds = [.. r.GroupIds], Recipients = string.Join('\n', r.Recipients), AttachCsv = r.AttachCsv,
+            Enabled = r.Enabled, LastSentAt = r.LastSentAt,
+        };
+        preview = null;
+    }
+
+    private void ToggleKind(ReportKind k, ChangeEventArgs e)
+    {
+        if (e.Value is true)
+        {
+            edit!.Kinds.Add(k);
+        }
+        else
+        {
+            edit!.Kinds.Remove(k);
+        }
+    }
+
+    private ReportSubscription ToSubscription(Edit_ e) => new(e.Id, e.Name.Trim())
+    {
+        Kinds = [.. e.Kinds.Distinct().Order()],
+        Period = e.Period,
+        Schedule = e.Schedule,
+        SendAt = e.SendAt,
+        WeekDay = e.WeekDay,
+        MachineIds = e.MachineIds,
+        GroupIds = e.GroupIds,
+        Recipients = [.. e.Recipients.Split(['\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
+        AttachCsv = e.AttachCsv,
+        Enabled = e.Enabled,
+
+        // Neues Abo: ab jetzt planmäßig, nicht sofort nachholen.
+        LastSentAt = e.LastSentAt ?? Time.GetUtcNow(),
+    };
+
+    private void Save()
+    {
+        var e = edit!;
+        if (string.IsNullOrWhiteSpace(e.Name) || e.Kinds.Count == 0)
+        {
+            (message, isError) = ("Das Abo braucht einen Namen und mindestens einen Inhalt.", true);
+            return;
+        }
+
+        var sub = ToSubscription(e);
+        if (sub.Recipients.Any(r => !r.Contains('@')))
+        {
+            (message, isError) = ("Bitte nur E-Mail-Adressen als Empfänger eintragen.", true);
+            return;
+        }
+
+        Data.Reports.Save(sub);
+        edit = null;
+        (message, isError) = ("Berichtsabo gespeichert.", false);
+    }
+
+    private void Preview()
+    {
+        try
+        {
+            var sub = ToSubscription(edit!);
+            preview = Reports.Build(sub, Reports.PeriodFor(sub, Time.GetUtcNow()));
+        }
+        catch (IncludisException ex)
+        {
+            (message, isError) = (ex.Message, true);
+        }
+    }
+
+    private void ShowPreview(ReportSubscription r)
+    {
+        preview = Reports.Build(r, Reports.PeriodFor(r, Time.GetUtcNow()));
+    }
+
+    private async Task SendNow(ReportSubscription r)
+    {
+        sending = true;
+        try
+        {
+            var ok = await Reports.SendAsync(r, CancellationToken.None);
+            var last = Data.NotificationLog.All().OrderByDescending(x => x.Timestamp).FirstOrDefault();
+            (message, isError) = ok ? ($"Bericht „{r.Name}“ gesendet.", false) : ($"Versand fehlgeschlagen: {last?.Error}", true);
+        }
+        finally
+        {
+            sending = false;
+        }
+    }
+
+    private void Delete()
+    {
+        Data.Reports.Delete(edit!.Id);
+        edit = null;
+        (message, isError) = ("Berichtsabo gelöscht.", false);
+    }
+}

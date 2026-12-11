@@ -1,0 +1,234 @@
+@page "/stammdaten/fertigungsdaten"
+@attribute [Authorize(Policy = Activities.MasterDataEdit)]
+@rendermode InteractiveServer
+@inject IncludisData Data
+@inject SpecService Specs
+@inject GroupService Groups
+
+<PageTitle>Fertigungsdaten – INCLUDIS 10.1</PageTitle>
+
+<PageHeader Title="Fertigungsdaten" Description="Soll-Takt, Kavität, Rüstzeit und Prozessvorgaben je Kombination aus Artikel, Werkzeug und Maschine oder Gruppe. Leere Felder gelten für alle. Es gewinnt je Wert die spezifischste Vorgabe: Artikel vor Werkzeug vor Maschine vor Gruppe.">
+    <Actions>
+        <button class="btn btn-primary" @onclick="New"><Icon Name="plus" /> Neue Vorgabe</button>
+    </Actions>
+</PageHeader>
+
+@if (message is not null)
+{
+    <div class="alert alert-@(isError ? "danger" : "success") mb-3">@message</div>
+}
+
+<section class="surface">
+    <div class="surface-header"><h2>Prüfen: was gilt für eine Kombination?</h2><span class="caption">so übernimmt ein neuer Auftrag die Werte</span></div>
+    <div class="row g-2 align-items-end">
+        <div class="col-md-3"><label class="form-label">Artikel</label><select class="form-select" @bind="checkArticle">@ArticleOptions()</select></div>
+        <div class="col-md-3"><label class="form-label">Werkzeug</label><select class="form-select" @bind="checkTool"><option value="@Guid.Empty">– ohne –</option>@foreach (var t in Data.Tools.All().OrderBy(t => t.Number)) { <option value="@t.Id">@t.Number · @t.Name</option> }</select></div>
+        <div class="col-md-3"><label class="form-label">Arbeitsplatz</label><select class="form-select" @bind="checkMachine">@foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Id">@m.Number · @m.Name</option> }</select></div>
+    </div>
+    @if (checkMachine != Guid.Empty)
+    {
+        var r = Specs.Resolve(checkArticle == Guid.Empty ? null : checkArticle, checkTool == Guid.Empty ? null : checkTool, checkMachine);
+        <div class="kpis mt-3 mb-0" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr))">
+            <div class="kpi"><div class="label">Soll-Takt</div><div class="value">@(r.TargetCycle is { } c ? Fmt.Dec(c.TotalSeconds, "0.##") : "–")<small> s</small></div><div class="delta">aus @r.Sources["Takt"]</div></div>
+            <div class="kpi"><div class="label">Kavität</div><div class="value">@r.Multiplier</div><div class="delta">aus @r.Sources["Multiplikator"]</div></div>
+            <div class="kpi"><div class="label">Rüstzeit</div><div class="value">@(r.SetupMinutes?.ToString() ?? "–")<small> min</small></div><div class="delta">aus @r.Sources["Rüstzeit"]</div></div>
+            @foreach (var l in r.ProcessLimits.Values)
+            {
+                <div class="kpi"><div class="label">@l.Channel</div><div class="value" style="font-size: 20px">@(l.Min is { } mn ? Fmt.Dec(mn) : "–") … @(l.Max is { } mx ? Fmt.Dec(mx) : "–")</div><div class="delta">aus @r.Sources[$"Grenze {l.Channel}"]</div></div>
+            }
+        </div>
+    }
+</section>
+
+@if (editing is not null)
+{
+    <section class="surface" style="border-color: var(--brand)">
+        <div class="surface-header"><h2>@(Data.Specs.Get(editing.Id) is null ? "Neue Vorgabe" : "Vorgabe bearbeiten")</h2></div>
+        <div class="row g-2 mb-3">
+            <div class="col-md-3"><label class="form-label">Artikel</label><select class="form-select" @bind="editing.ArticleId"><option value="@Guid.Empty">alle Artikel</option>@foreach (var a in Data.Articles.All().OrderBy(a => a.Number)) { <option value="@a.Id">@a.Number · @a.Name</option> }</select></div>
+            <div class="col-md-3"><label class="form-label">Werkzeug</label><select class="form-select" @bind="editing.ToolId"><option value="@Guid.Empty">alle Werkzeuge</option>@foreach (var t in Data.Tools.All().OrderBy(t => t.Number)) { <option value="@t.Id">@t.Number · @t.Name</option> }</select></div>
+            <div class="col-md-3"><label class="form-label">Arbeitsplatz</label><select class="form-select" @bind="editing.MachineId"><option value="@Guid.Empty">alle Arbeitsplätze</option>@foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Id">@m.Number · @m.Name</option> }</select></div>
+            <div class="col-md-3"><label class="form-label">oder Gruppe</label><select class="form-select" @bind="editing.GroupId"><option value="@Guid.Empty">alle Gruppen</option>@foreach (var n in Groups.Tree()) { <option value="@n.Group.Id">@n.Path</option> }</select></div>
+        </div>
+        <div class="row g-2 mb-3">
+            <div class="col-md-2"><label class="form-label">Soll-Takt [s]</label><input class="form-control" placeholder="aus Artikel" @bind="editing.Cycle" /></div>
+            <div class="col-md-2"><label class="form-label">Kavität</label><input class="form-control" type="number" min="1" placeholder="aus Werkzeug" @bind="editing.Multiplier" /></div>
+            <div class="col-md-2"><label class="form-label">Rüstzeit [min]</label><input class="form-control" type="number" min="0" @bind="editing.Setup" /></div>
+            <div class="col-md-6"><label class="form-label">Bemerkung</label><input class="form-control" @bind="editing.Note" /></div>
+        </div>
+        <label class="form-label">Prozessvorgaben</label>
+        <table class="table table-sm mb-2" style="max-width: 720px">
+            <thead><tr><th>Messkanal</th><th class="num">Min</th><th class="num">Soll</th><th class="num">Max</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var l in editing.Limits)
+                {
+                    <tr>
+                        <td><input class="form-control form-control-sm" list="channels" @bind="l.Channel" /></td>
+                        <td><input class="form-control form-control-sm text-end" @bind="l.Min" /></td>
+                        <td><input class="form-control form-control-sm text-end" @bind="l.Target" /></td>
+                        <td><input class="form-control form-control-sm text-end" @bind="l.Max" /></td>
+                        <td class="row-actions"><button class="btn btn-sm btn-subtle" @onclick="() => editing.Limits.Remove(l)">Entfernen</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <datalist id="channels">@foreach (var c in Data.Channels.All().Where(c => c.Kind == ChannelKind.Process).Select(c => c.Name).Distinct()) { <option value="@c"></option> }</datalist>
+        <button class="btn btn-sm btn-outline-secondary mb-3" @onclick="() => editing.Limits.Add(new LimitRow())"><Icon Name="plus" /> Prozessvorgabe</button>
+        <div class="d-flex gap-2">
+            <button class="btn btn-primary" @onclick="Save">Speichern</button>
+            <button class="btn btn-outline-secondary" @onclick="() => editing = null">Abbrechen</button>
+            @if (Data.Specs.Get(editing.Id) is not null)
+            {
+                <button class="btn btn-outline-danger ms-auto" @onclick="Delete">Löschen</button>
+            }
+        </div>
+    </section>
+}
+
+<section class="surface p-0">
+    <div class="surface-header px-3 pt-3"><h2>Vorgaben</h2><span class="caption">@Data.Specs.All().Count Einträge, spezifischste zuerst</span></div>
+    @if (Data.Specs.All().Count == 0)
+    {
+        <div class="empty"><strong>Noch keine Fertigungsdaten</strong>Ohne Vorgabe gelten Soll-Takt des Artikels, Kavität des Werkzeugs und Grenzen des Messkanals.</div>
+    }
+    else
+    {
+        <table class="table">
+            <thead><tr><th>Artikel</th><th>Werkzeug</th><th>Arbeitsplatz / Gruppe</th><th class="num">Soll-Takt [s]</th><th class="num">Kavität</th><th class="num">Rüsten [min]</th><th>Prozessvorgaben</th><th class="row-actions"></th></tr></thead>
+            <tbody>
+                @foreach (var s in Data.Specs.All().OrderByDescending(SpecService.Weight).ThenBy(s => s.ArticleId is { } a ? Data.Articles.Get(a)?.Number : "~"))
+                {
+                    <tr>
+                        <td>@(s.ArticleId is { } a ? Data.Articles.Get(a)?.Number : "alle")</td>
+                        <td>@(s.ToolId is { } t ? Data.Tools.Get(t)?.Number : "alle")</td>
+                        <td>@(s.MachineId is { } m ? Data.Machines.Get(m)?.Number : s.GroupId is { } g ? "Gruppe " + Data.Groups.Get(g)?.Name : "alle")</td>
+                        <td class="num">@(s.TargetCycle is { } c ? Fmt.Dec(c.TotalSeconds, "0.##") : "–")</td>
+                        <td class="num">@(s.Multiplier?.ToString() ?? "–")</td>
+                        <td class="num">@(s.SetupMinutes?.ToString() ?? "–")</td>
+                        <td class="caption">@string.Join(" · ", s.ProcessLimits.Select(l => $"{l.Channel} {(l.Min is { } mn ? Fmt.Dec(mn) : "–")}…{(l.Max is { } mx ? Fmt.Dec(mx) : "–")}"))</td>
+                        <td class="row-actions"><button class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(s)">Bearbeiten</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+@code {
+    private sealed class LimitRow
+    {
+        public string Channel { get; set; } = string.Empty;
+        public string? Min { get; set; }
+        public string? Max { get; set; }
+        public string? Target { get; set; }
+    }
+
+    private sealed class Editing
+    {
+        public Guid Id;
+        public Guid ArticleId { get; set; }
+        public Guid ToolId { get; set; }
+        public Guid MachineId { get; set; }
+        public Guid GroupId { get; set; }
+        public string? Cycle { get; set; }
+        public int? Multiplier { get; set; }
+        public int? Setup { get; set; }
+        public string? Note { get; set; }
+        public List<LimitRow> Limits = [];
+    }
+
+    private Editing? editing;
+    private Guid checkArticle;
+    private Guid checkTool;
+    private Guid checkMachine;
+    private string? message;
+    private bool isError;
+
+    protected override void OnInitialized()
+    {
+        checkArticle = Data.Articles.All().OrderBy(a => a.Number).Select(a => a.Id).FirstOrDefault();
+        checkMachine = Data.Machines.All().OrderBy(m => m.Number).Select(m => m.Id).FirstOrDefault();
+    }
+
+    private RenderFragment ArticleOptions() => __builder =>
+    {
+        <option value="@Guid.Empty">– ohne –</option>
+        @foreach (var a in Data.Articles.All().OrderBy(a => a.Number))
+        {
+            <option value="@a.Id">@a.Number · @a.Name</option>
+        }
+    };
+
+    private void New() => editing = new Editing { Id = Guid.NewGuid() };
+
+    private void Edit(ProductionSpec s) => editing = new Editing
+    {
+        Id = s.Id,
+        ArticleId = s.ArticleId ?? Guid.Empty,
+        ToolId = s.ToolId ?? Guid.Empty,
+        MachineId = s.MachineId ?? Guid.Empty,
+        GroupId = s.GroupId ?? Guid.Empty,
+        Cycle = s.TargetCycle?.TotalSeconds.ToString("0.##"),
+        Multiplier = s.Multiplier,
+        Setup = s.SetupMinutes,
+        Note = s.Note,
+        Limits = [.. s.ProcessLimits.Select(l => new LimitRow { Channel = l.Channel, Min = l.Min?.ToString(), Max = l.Max?.ToString(), Target = l.Target?.ToString() })],
+    };
+
+    private static double? Num(string? s) => string.IsNullOrWhiteSpace(s) ? null : Fmt.ParseDouble(s);
+
+    private void Save()
+    {
+        var e = editing!;
+        if (e.MachineId != Guid.Empty && e.GroupId != Guid.Empty)
+        {
+            (message, isError) = ("Bitte entweder einen Arbeitsplatz oder eine Gruppe wählen, nicht beides.", true);
+            return;
+        }
+
+        var cycle = Num(e.Cycle);
+        if (cycle is <= 0 || e.Multiplier is < 1)
+        {
+            (message, isError) = ("Soll-Takt muss größer 0 und Kavität mindestens 1 sein.", true);
+            return;
+        }
+
+        var limits = e.Limits.Where(l => !string.IsNullOrWhiteSpace(l.Channel))
+            .Select(l => new ProcessLimit(l.Channel.Trim(), Num(l.Min), Num(l.Max)) { Target = Num(l.Target) }).ToList();
+        if (limits.Any(l => l.Min > l.Max))
+        {
+            (message, isError) = ("Bei einer Prozessvorgabe ist Min größer als Max.", true);
+            return;
+        }
+
+        var duplicate = Data.Specs.All().FirstOrDefault(s => s.Id != e.Id && (s.ArticleId ?? Guid.Empty) == e.ArticleId && (s.ToolId ?? Guid.Empty) == e.ToolId
+            && (s.MachineId ?? Guid.Empty) == e.MachineId && (s.GroupId ?? Guid.Empty) == e.GroupId);
+        if (duplicate is not null)
+        {
+            (message, isError) = ("Für genau diese Kombination gibt es schon eine Vorgabe – bitte diese bearbeiten.", true);
+            return;
+        }
+
+        Data.Specs.Save(new ProductionSpec(e.Id)
+        {
+            ArticleId = e.ArticleId == Guid.Empty ? null : e.ArticleId,
+            ToolId = e.ToolId == Guid.Empty ? null : e.ToolId,
+            MachineId = e.MachineId == Guid.Empty ? null : e.MachineId,
+            GroupId = e.GroupId == Guid.Empty ? null : e.GroupId,
+            TargetCycle = cycle is { } c ? TimeSpan.FromSeconds(c) : null,
+            Multiplier = e.Multiplier,
+            SetupMinutes = e.Setup,
+            ProcessLimits = limits,
+            Note = e.Note,
+        });
+        (message, isError) = ("Gespeichert. Neue Aufträge übernehmen die Werte; die Prozessüberwachung nutzt sie sofort.", false);
+        editing = null;
+    }
+
+    private void Delete()
+    {
+        Data.Specs.Delete(editing!.Id);
+        editing = null;
+        (message, isError) = ("Vorgabe gelöscht.", false);
+    }
+}

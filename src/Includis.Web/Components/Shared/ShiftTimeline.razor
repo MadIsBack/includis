@@ -1,0 +1,30 @@
+@* Zeitstrahl der laufenden Schicht: läuft (dunkelgrau), geplant (hellgrau), Stillstand mit Grund (gelb), ohne Grund (rot). *@
+@if (Shift is { } shift)
+{
+    var total = (shift.End - shift.Start).TotalSeconds;
+    <svg class="timeline" viewBox="0 0 1000 14" preserveAspectRatio="none" role="img" aria-label="Zeitstrahl der Schicht">
+        @foreach (var seg in Segments)
+        {
+            var x = (seg.Interval.Start - shift.Start).TotalSeconds / total * 1000;
+            var w = Math.Max(1.5, seg.Interval.Duration.TotalSeconds / total * 1000);
+            <rect class="@seg.Kind" x="@x.ToString("0.#", Inv)" y="0" width="@w.ToString("0.#", Inv)" height="14"><title>@seg.Title</title></rect>
+        }
+    </svg>
+    @if (ShowScale)
+    {
+        <div class="d-flex justify-content-between caption mt-1">
+            <span>@Local(shift.Start)</span><span>@Local(shift.Start + (shift.End - shift.Start) / 2)</span><span>@Local(shift.End)</span>
+        </div>
+    }
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    [Parameter] public TimeInterval? Shift { get; set; }
+    [Parameter] public IReadOnlyList<TimelineSegment> Segments { get; set; } = [];
+    [Parameter] public TimeZoneInfo? TimeZone { get; set; }
+    [Parameter] public bool ShowScale { get; set; }
+
+    private string Local(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, TimeZone ?? TimeZoneInfo.Local).ToString("HH:mm");
+}

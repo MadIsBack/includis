@@ -1,0 +1,22 @@
+@* Analoge Anzeige nach ISA-101: Balken mit Zielmarke, Zahl daneben. Gelb nur unter der Warnschwelle. *@
+<div class="gauge" title="@Title">
+    <span>@Label</span>
+    <span class="bar">
+        <span class="v @(Value < Warn ? "low" : string.Empty)" style="width: @Pct(Value)%"></span>
+        @if (Target is { } t)
+        {
+            <span class="t" style="left: @Pct(t)%"></span>
+        }
+    </span>
+    <span class="n">@(Value is { } v ? Fmt.Dec(v * 100, "0") + " %" : "–")</span>
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = string.Empty;
+    [Parameter] public double? Value { get; set; }
+    [Parameter] public double? Target { get; set; }
+    [Parameter] public double Warn { get; set; } = 0.6;
+    [Parameter] public string? Title { get; set; }
+
+    private static string Pct(double? v) => Math.Clamp((v ?? 0) * 100, 0, 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+}

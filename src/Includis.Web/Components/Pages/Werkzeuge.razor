@@ -1,0 +1,49 @@
+@page "/werkzeuge"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject ToolLifeService ToolLife
+
+<PageTitle>Werkzeuge – INCLUDIS 10.1</PageTitle>
+
+<PageHeader Title="Werkzeuge" Description="Hübe seit dem letzten Werkzeugwechsel. Gezählt wird jeder Hub an der Maschine, auf der ein Auftrag mit diesem Werkzeug aktiv ist." />
+
+<section class="surface p-0"><div class="table-wrap">
+<table class="table table-sm align-middle">
+    <thead><tr><th>Werkzeug</th><th>Name</th><th class="text-end">Hübe</th><th class="text-end">Standmenge</th><th style="width: 30%">Anteil</th><th></th></tr></thead>
+    <tbody>
+        @foreach (var t in ToolLife.All())
+        {
+            <tr>
+                <td>@t.Tool.Number</td>
+                <td>@t.Tool.Name</td>
+                <td class="text-end">@Fmt.Number(t.Strokes)</td>
+                <td class="text-end">@(t.Life is { } l ? Fmt.Number(l) : "–")</td>
+                <td>
+                    @if (t.Share is { } s)
+                    {
+                        <div class="progress" role="progressbar" aria-valuenow="@((int)(s * 100))" aria-valuemin="0" aria-valuemax="100">
+                            <div class="progress-bar bg-@(t.Exceeded ? "danger" : t.Warning ? "warning" : "success")" style="width: @(Math.Min(100, (int)(s * 100)))%">@Fmt.Percent(s)</div>
+                        </div>
+                    }
+                </td>
+                <td class="text-end">
+                    @if (canReset)
+                    {
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => ToolLife.Reset(t.Tool.Id)">Werkzeugwechsel</button>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+</div></section>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private bool canReset;
+
+    protected override async Task OnInitializedAsync() =>
+        canReset = (await AuthState).User.HasClaim(ClaimNames.Activity, Activities.ToolReset);
+}

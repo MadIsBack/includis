@@ -1,0 +1,238 @@
+@page "/auftraege"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IncludisData Data
+@inject OrderService Orders
+@inject SpecService Specs
+@inject KpiService Kpis
+@inject AccessService Access
+
+<PageTitle>Aufträge – INCLUDIS 10.1</PageTitle>
+
+<PageHeader Title="Aufträge" Description="Offene und laufende Aufträge aus ERP-Import und manueller Anlage." />
+
+@if (message is not null)
+{
+    <div class="alert alert-@(isError ? "danger" : "success") py-2">@message</div>
+}
+
+<div class="toolbar align-items-center">
+    <select class="form-select w-auto" @bind="filter">
+        <option value="">Alle offenen</option>
+        <option value="all">Alle</option>
+        @foreach (var s in Enum.GetValues<OrderStatus>())
+        {
+            <option value="@s">@Fmt.Status(s)</option>
+        }
+    </select>
+    @if (canEdit)
+    {
+        <button class="btn btn-primary" @onclick="() => editing = NewOrder()">Neuer Auftrag</button>
+        <label class="btn btn-outline-secondary mb-0">
+            CSV importieren <InputFile OnChange="Import" accept=".csv,.txt" class="d-none" />
+        </label>
+    }
+</div>
+
+@if (editing is not null)
+{
+    <div class="card p-3 mb-3">
+        <div class="row g-2">
+            <div class="col-md-2"><label class="form-label">Auftrag</label><input class="form-control" @bind="editNumber" /></div>
+            <div class="col-md-1"><label class="form-label">AG</label><input class="form-control" @bind="editOperation" /></div>
+            <div class="col-md-3"><label class="form-label">Artikel</label>
+                <select class="form-select" @bind="editArticle">
+                    @foreach (var a in Data.Articles.All().OrderBy(a => a.Number)) { <option value="@a.Id">@a.Number · @a.Name</option> }
+                </select></div>
+            <div class="col-md-3"><label class="form-label">Maschine</label>
+                <select class="form-select" @bind="editMachine">
+                    @foreach (var m in Data.Machines.All().OrderBy(m => m.Number)) { <option value="@m.Id">@m.Number · @m.Name</option> }
+                </select></div>
+            <div class="col-md-3"><label class="form-label">Werkzeug</label>
+                <select class="form-select" @bind="editTool">
+                    <option value="@Guid.Empty">–</option>
+                    @foreach (var t in Data.Tools.All().OrderBy(t => t.Number)) { <option value="@t.Id">@t.Number · @t.Name (×@t.Multiplier)</option> }
+                </select></div>
+            <div class="col-md-2"><label class="form-label">Sollmenge</label><input class="form-control" type="number" @bind="editQuantity" /></div>
+            <div class="col-md-2"><label class="form-label">Soll-Takt [s]</label><input class="form-control" placeholder="aus Fertigungsdaten" @bind="editCycle" /></div>
+            <div class="col-md-2"><label class="form-label">Multiplikator</label><input class="form-control" type="number" min="0" title="0 = aus Fertigungsdaten" @bind="editMultiplier" /></div>
+            <div class="col-md-3"><label class="form-label">Termin</label><input class="form-control" type="date" @bind="editDue" /></div>
+            <div class="col-md-3 d-flex align-items-end gap-2">
+                <button class="btn btn-success" @onclick="Save">Speichern</button>
+                <button class="btn btn-link" @onclick="() => editing = null">Abbrechen</button>
+            </div>
+        </div>
+        @{
+            var spec = editMachine == Guid.Empty ? null : Specs.Resolve(editArticle == Guid.Empty ? null : editArticle, editTool == Guid.Empty ? null : editTool, editMachine);
+            var cyc = string.IsNullOrWhiteSpace(editCycle) ? spec?.TargetCycle ?? TimeSpan.Zero : TimeSpan.FromSeconds(Fmt.ParseDouble(editCycle));
+            var mult = editMultiplier >= 1 ? editMultiplier : spec?.Multiplier ?? 1;
+        }
+        <div class="form-text">Leer bzw. 0 = aus den Fertigungsdaten (hier: Takt @(spec?.TargetCycle is { } sc ? Fmt.Dec(sc.TotalSeconds, "0.##") + " s" : "–"), Kavität @(spec?.Multiplier ?? 1)). Solllaufzeit = Sollmenge × Soll-Takt / Multiplikator = @Fmt.Hours(QuantityCalculator.TargetRunTime(editQuantity, cyc, Math.Max(1, mult)))</div>
+    </div>
+}
+
+<section class="surface p-0"><div class="table-wrap">
+<table class="table table-sm">
+    <thead>
+        <tr><th>Auftrag</th><th>AG</th><th>Artikel</th><th>Maschine</th><th>Status</th><th class="text-end">Soll</th><th class="text-end">Takt [s]</th><th>Termin</th><th>Quelle</th><th></th></tr>
+    </thead>
+    <tbody>
+        @foreach (var o in Visible)
+        {
+            <tr>
+                <td>@o.Number</td>
+                <td>@o.Operation</td>
+                <td>@Data.Articles.Get(o.ArticleId)?.Number</td>
+                <td>@Data.Machines.Get(o.MachineId)?.Number</td>
+                <td>@Fmt.Status(o.Status)</td>
+                <td class="text-end">@Fmt.Number(o.TargetQuantity)</td>
+                <td class="text-end">@Fmt.Dec(o.TargetCycle.TotalSeconds, "0.##")</td>
+                <td>@(o.DueDate?.ToString("dd.MM.yyyy"))</td>
+                <td>@(o.Source == OrderSource.Erp ? "ERP" : "manuell")</td>
+                <td class="text-end">
+                    <button class="btn btn-sm btn-link" @onclick="() => detail = detail?.Order.Id == o.Id ? null : Kpis.ForOrder(o.Id)">Kennzahlen</button>
+                    @if (canEdit && o.Status == OrderStatus.Created)
+                    {
+                        <button class="btn btn-sm btn-link" @onclick="() => Edit(o)">Bearbeiten</button>
+                    }
+                </td>
+            </tr>
+            @if (detail?.Order.Id == o.Id)
+            {
+                <tr class="table-light">
+                    <td colspan="10">
+                        <div class="d-flex flex-wrap gap-4 small">
+                            <span>Produziert <strong>@Fmt.Number(detail.Quantities.Produced)</strong></span>
+                            <span>Gut <strong>@Fmt.Number(detail.Quantities.Good)</strong></span>
+                            <span>Ausschuss <strong>@Fmt.Number(detail.Quantities.Scrap)</strong> (@Fmt.Percent(detail.Quantities.ScrapRate))</span>
+                            <span>Umlauf @Fmt.Number(detail.Quantities.WorkInProgress)</span>
+                            <span>Anfahrausschuss @Fmt.Number(detail.Quantities.StartupScrap)</span>
+                            <span>Restmenge @Fmt.Number(detail.Quantities.Remaining)</span>
+                            @if (detail.Times is { } t)
+                            {
+                                <span>Ist-Laufzeit @Fmt.Hours(t.ActualRunTime)</span>
+                                <span>Leistung @Fmt.Percent(t.Performance)</span>
+                                <span>OEE @Fmt.Percent(t.Oee)</span>
+                            }
+                        </div>
+                    </td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+</div></section>
+
+<p class="form-text">CSV-Import: erste Zeile Spaltennamen. Pflicht: Auftrag, Artikel, Maschine, Sollmenge, Solltakt (Sekunden je Takt). Optional: Arbeitsgang, Multiplikator, Werkzeug, Termin. Trennzeichen Semikolon oder Komma.</p>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private bool canEdit;
+    private string filter = string.Empty;
+    private ProductionOrder? editing;
+    private OrderKpi? detail;
+    private string? message;
+    private bool isError;
+    private string editNumber = string.Empty;
+    private string? editOperation;
+    private Guid editArticle;
+    private Guid editMachine;
+    private Guid editTool;
+    private long editQuantity;
+    private string editCycle = "10";
+    private int editMultiplier = 1;
+    private DateTime? editDue;
+
+    private IEnumerable<ProductionOrder> Visible => Data.Orders.All()
+        .Where(o => filter switch
+        {
+            "" => o.Status != OrderStatus.Finished,
+            "all" => true,
+            _ => o.Status.ToString() == filter,
+        })
+        .OrderBy(o => o.DueDate ?? DateTimeOffset.MaxValue).ThenBy(o => o.Number);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        canEdit = user.HasClaim(ClaimNames.Activity, Activities.OrderEdit);
+    }
+
+    private ProductionOrder NewOrder()
+    {
+        editNumber = string.Empty;
+        editOperation = "10";
+        editArticle = Data.Articles.All().Select(a => a.Id).FirstOrDefault();
+        editMachine = Data.Machines.All().OrderBy(m => m.Number).Select(m => m.Id).FirstOrDefault();
+        editTool = Guid.Empty;
+        editQuantity = 1000;
+        editCycle = string.Empty;
+        editMultiplier = 0;
+        editDue = null;
+        return new ProductionOrder(Guid.NewGuid(), Guid.Empty, string.Empty, Guid.Empty, Guid.Empty, 0, TimeSpan.Zero, 1);
+    }
+
+    private void Edit(ProductionOrder o)
+    {
+        editing = o;
+        editNumber = o.Number;
+        editOperation = o.Operation;
+        editArticle = o.ArticleId;
+        editMachine = o.MachineId;
+        editTool = o.ToolId ?? Guid.Empty;
+        editQuantity = o.TargetQuantity;
+        editCycle = o.TargetCycle.TotalSeconds.ToString("0.##");
+        editMultiplier = o.Multiplier;
+        editDue = o.DueDate?.LocalDateTime;
+    }
+
+    private void Save()
+    {
+        try
+        {
+            var machine = Data.Machines.Get(editMachine) ?? throw new IncludisException("Bitte eine Maschine wählen.");
+            if (string.IsNullOrWhiteSpace(editNumber) || editArticle == Guid.Empty)
+            {
+                throw new IncludisException("Auftragsnummer und Artikel sind Pflicht.");
+            }
+
+            Orders.Create(editing! with
+            {
+                PlantId = machine.PlantId,
+                Number = editNumber.Trim(),
+                Operation = editOperation,
+                ArticleId = editArticle,
+                MachineId = machine.Id,
+                ToolId = editTool == Guid.Empty ? null : editTool,
+                TargetQuantity = editQuantity,
+                // Leer gelassene Werte (0) kommen aus den Fertigungsdaten.
+                TargetCycle = string.IsNullOrWhiteSpace(editCycle) ? TimeSpan.Zero : TimeSpan.FromSeconds(Fmt.ParseDouble(editCycle)),
+                Multiplier = editMultiplier,
+                DueDate = editDue is { } d ? new DateTimeOffset(d) : null,
+            }, Specs);
+            editing = null;
+            Show("Auftrag gespeichert.", false);
+        }
+        catch (IncludisException ex)
+        {
+            Show(ex.Message, true);
+        }
+    }
+
+    private async Task Import(InputFileChangeEventArgs e)
+    {
+        using var reader = new StreamReader(e.File.OpenReadStream(5_000_000));
+        var csv = await reader.ReadToEndAsync();
+        var plant = Data.Plants.All().First();
+        var result = Orders.ImportCsv(csv, plant.Id, Specs);
+        Show($"Import: {result.Created} neu, {result.Updated} aktualisiert. {string.Join(" ", result.Errors)}", result.Errors.Count > 0);
+    }
+
+    private void Show(string text, bool error)
+    {
+        message = text;
+        isError = error;
+    }
+}

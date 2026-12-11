@@ -1,0 +1,46 @@
+@* Einfache Linien-Symbole im Stil von Fluent (20 × 20, Strichstärke 1,5). *@
+<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="@Class">
+    @((MarkupString)(Paths.TryGetValue(Name, out var p) ? p : Paths["dot"]))
+</svg>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "dot";
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    private static readonly Dictionary<string, string> Paths = new()
+    {
+        ["dot"] = "<circle cx='10' cy='10' r='2'/>",
+        ["grid"] = "<rect x='3' y='3' width='6' height='6' rx='1'/><rect x='11' y='3' width='6' height='6' rx='1'/><rect x='3' y='11' width='6' height='6' rx='1'/><rect x='11' y='11' width='6' height='6' rx='1'/>",
+        ["tablet"] = "<rect x='4' y='2.5' width='12' height='15' rx='1.5'/><path d='M8.5 15h3'/>",
+        ["tasks"] = "<path d='M3.5 5.5l1.5 1.5 2.5-3M3.5 12.5l1.5 1.5 2.5-3M10 5.5h6.5M10 12.5h6.5'/>",
+        ["list"] = "<path d='M7 5h10M7 10h10M7 15h10'/><circle cx='3.5' cy='5' r='.8'/><circle cx='3.5' cy='10' r='.8'/><circle cx='3.5' cy='15' r='.8'/>",
+        ["gantt"] = "<path d='M3 3v14h14'/><rect x='5.5' y='5' width='6' height='2.5' rx='.5'/><rect x='9' y='9' width='6.5' height='2.5' rx='.5'/><rect x='7' y='13' width='4' height='2' rx='.5'/>",
+        ["chart"] = "<path d='M3 17h14'/><rect x='4.5' y='10' width='2.5' height='5'/><rect x='8.75' y='6' width='2.5' height='9'/><rect x='13' y='3' width='2.5' height='12'/>",
+        ["pulse"] = "<path d='M2 10h3.5l2-5 3 10 2-5H18'/>",
+        ["bolt"] = "<path d='M11 2L4.5 11H10l-1 7 6.5-9H10z'/>",
+        ["sparkle"] = "<path d='M10 2.5l1.6 4.4 4.4 1.6-4.4 1.6L10 14.5l-1.6-4.4L4 8.5l4.4-1.6zM15.5 13.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z'/>",
+        ["database"] = "<ellipse cx='10' cy='4.5' rx='6' ry='2'/><path d='M4 4.5v11c0 1.1 2.7 2 6 2s6-.9 6-2v-11M4 10c0 1.1 2.7 2 6 2s6-.9 6-2'/>",
+        ["wrench"] = "<path d='M12.5 3a4 4 0 00-3.7 5.4L3.5 13.7a1.5 1.5 0 002.1 2.1l5.3-5.3A4 4 0 0016.6 7l-2.3 2.3-2.1-.5-.5-2.1L14 4.4A4 4 0 0012.5 3z'/>",
+        ["calendar"] = "<rect x='3' y='4' width='14' height='13' rx='1.5'/><path d='M3 8h14M7 2.5v3M13 2.5v3'/>",
+        ["people"] = "<circle cx='7.5' cy='7' r='2.75'/><path d='M2.5 16.5c.5-2.8 2.5-4.3 5-4.3s4.5 1.5 5 4.3'/><circle cx='14' cy='8' r='2'/><path d='M13.5 12.3c2 .1 3.5 1.3 4 3.7'/>",
+        ["gear"] = "<circle cx='10' cy='10' r='2.5'/><path d='M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4'/>",
+        ["play"] = "<path d='M6 4l10 6-10 6z'/>",
+        ["pause"] = "<path d='M7 4v12M13 4v12'/>",
+        ["stop"] = "<rect x='5' y='5' width='10' height='10' rx='1'/>",
+        ["setup"] = "<path d='M12.5 3a4 4 0 00-3.7 5.4L3.5 13.7a1.5 1.5 0 002.1 2.1l5.3-5.3A4 4 0 0016.6 7l-2.3 2.3-2.1-.5-.5-2.1L14 4.4A4 4 0 0012.5 3z'/>",
+        ["print"] = "<path d='M5.5 8V3h9v5M5.5 14.5h-2V8h13v6.5h-2'/><rect x='5.5' y='12' width='9' height='5.5'/>",
+        ["doc"] = "<path d='M5 2.5h6.5L15 6v11.5H5z'/><path d='M11 2.5V6.5h4'/>",
+        ["logout"] = "<path d='M8 4H4v12h4M12 6.5L15.5 10 12 13.5M15.5 10H8'/>",
+        ["check"] = "<path d='M4 10.5l3.5 3.5L16 6'/>",
+        ["scrap"] = "<path d='M4 6h12M8 6V4h4v2M5.5 6l1 11h7l1-11'/>",
+        ["refresh"] = "<path d='M16 10a6 6 0 11-1.8-4.3M16 3.5V6h-2.5'/>",
+        ["download"] = "<path d='M10 3v10M6 9.5l4 4 4-4M4 16.5h12'/>",
+        ["plus"] = "<path d='M10 4v12M4 10h12'/>",
+        ["bell"] = "<path d='M5 14V9a5 5 0 0110 0v5l1.5 2h-13zM8.5 17.5a1.5 1.5 0 003 0'/>",
+        ["up"] = "<path d='M5 12l5-5 5 5'/>",
+        ["down"] = "<path d='M5 8l5 5 5-5'/>",
+    };
+}

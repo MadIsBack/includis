@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Includis.Application</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Includis.Calendar\Includis.Calendar.csproj" />
+    <ProjectReference Include="..\Includis.Kpi\Includis.Kpi.csproj" />
+  </ItemGroup>
+
+</Project>

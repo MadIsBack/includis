@@ -1,0 +1,413 @@
+@page "/benachrichtigungen"
+@attribute [Authorize(Policy = Activities.SettingsEdit)]
+@rendermode InteractiveServer
+@inject IncludisData Data
+@inject NotificationService Notifications
+@inject GroupService Groups
+@inject IMailSender Mail
+
+<PageTitle>Benachrichtigungen – INCLUDIS 10.1</PageTitle>
+
+<PageHeader Title="Benachrichtigungen" Description="Versandwege einrichten (E-Mail, SMS, WhatsApp, Teams, Telegram, Push, Webhook) und in Regeln festlegen, wer bei welchem Anlass an welchen Maschinen benachrichtigt wird. Jeder Anlass wird einmal gemeldet; jeder Versand steht im Protokoll." />
+
+<ul class="nav nav-tabs mb-3">
+    @foreach (var t in Tabs)
+    {
+        <li class="nav-item"><button class="nav-link @(tab == t ? "active" : string.Empty)" @onclick="() => { tab = t; message = null; }">@t</button></li>
+    }
+</ul>
+
+@if (message is not null)
+{
+    <div class="alert alert-@(isError ? "danger" : "success") mb-3">@message</div>
+}
+
+@switch (tab)
+{
+    case "Regeln":
+        <div class="d-flex justify-content-end mb-2"><button class="btn btn-primary" @onclick="NewRule"><Icon Name="plus" /> Neue Regel</button></div>
+        @if (rule is not null)
+        {
+            <section class="surface" style="border-color: var(--brand)">
+                <div class="surface-header"><h2>@(Data.NotificationRules.Get(rule.Id) is null ? "Neue Regel" : rule.Name)</h2></div>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-5"><label class="form-label">Name</label><input class="form-control" placeholder="z. B. Schichtleiter Pressen" @bind="rule.Name" /></div>
+                    <div class="col-md-5"><label class="form-label">Für Arbeitsplätze</label><ScopeEditor MachineIds="rule.MachineIds" GroupIds="rule.GroupIds" /></div>
+                    <div class="col-md-2 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" id="ren" @bind="rule.Enabled" /><label class="form-check-label" for="ren">aktiv</label></div></div>
+                </div>
+                <label class="form-label">Anlässe</label>
+                <div class="machine-checks mb-3">
+                    @foreach (var ev in NotificationService.AllEvents)
+                    {
+                        <label class="d-flex gap-2 align-items-center">
+                            <input type="checkbox" class="form-check-input m-0" checked="@rule.Events.Contains(ev)" @onchange="e => ToggleEvent(ev, e)" /> @NotificationService.EventName(ev)
+                        </label>
+                    }
+                </div>
+                <label class="form-label">Empfänger</label>
+                <table class="table table-sm mb-2" style="max-width: 760px">
+                    <thead><tr><th style="width: 40%">Versandweg</th><th>Adresse (E-Mail, Telefonnummer, Chat-Id, Thema)</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var t in rule.Targets)
+                        {
+                            <tr>
+                                <td><select class="form-select form-select-sm" @bind="t.ChannelId">@foreach (var c in Data.NotificationChannels.All().OrderBy(c => c.Name)) { <option value="@c.Id">@c.Name (@NotificationService.KindName(c.Kind))</option> }</select></td>
+                                <td><input class="form-control form-control-sm" placeholder="@Placeholder(t.ChannelId)" @bind="t.Address" /></td>
+                                <td class="row-actions"><button class="btn btn-sm btn-subtle" @onclick="() => rule.Targets.Remove(t)">Entfernen</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <button class="btn btn-sm btn-outline-secondary mb-3" disabled="@(Data.NotificationChannels.All().Count == 0)" @onclick="AddTarget"><Icon Name="plus" /> Empfänger</button>
+                @if (Data.NotificationChannels.All().Count == 0)
+                {
+                    <p class="caption">Zuerst unter „Versandwege“ einen Weg einrichten.</p>
+                }
+                <div class="d-flex gap-2">
+                    <button class="btn btn-primary" @onclick="SaveRule">Speichern</button>
+                    <button class="btn btn-outline-secondary" @onclick="() => rule = null">Abbrechen</button>
+                    @if (Data.NotificationRules.Get(rule.Id) is not null)
+                    {
+                        <button class="btn btn-outline-danger ms-auto" @onclick="DeleteRule">Löschen</button>
+                    }
+                </div>
+            </section>
+        }
+        <section class="surface p-0">
+            @if (Data.NotificationRules.All().Count == 0)
+            {
+                <div class="empty"><strong>Noch keine Regeln</strong>Ohne Regel wird niemand benachrichtigt.</div>
+            }
+            else
+            {
+                <table class="table">
+                    <thead><tr><th>Regel</th><th>Anlässe</th><th>Arbeitsplätze</th><th>Empfänger</th><th></th><th class="row-actions"></th></tr></thead>
+                    <tbody>
+                        @foreach (var r in Data.NotificationRules.All().OrderBy(r => r.Name))
+                        {
+                            <tr>
+                                <td><strong>@r.Name</strong></td>
+                                <td class="caption">@string.Join(", ", r.Events.Select(NotificationService.EventName))</td>
+                                <td class="caption">@Scope(r.MachineIds, r.GroupIds)</td>
+                                <td class="caption">@string.Join(", ", r.Targets.Select(t => $"{Data.NotificationChannels.Get(t.ChannelId)?.Name}: {t.Address}"))</td>
+                                <td>@if (!r.Enabled) { <span class="tag">aus</span> }</td>
+                                <td class="row-actions"><button class="btn btn-sm btn-outline-secondary" @onclick="() => EditRule(r)">Bearbeiten</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+        break;
+
+    case "Versandwege":
+        <div class="d-flex justify-content-end mb-2"><button class="btn btn-primary" @onclick="NewChannel"><Icon Name="plus" /> Neuer Versandweg</button></div>
+        @if (channel is not null)
+        {
+            <section class="surface" style="border-color: var(--brand)">
+                <div class="surface-header"><h2>@(Data.NotificationChannels.Get(channel.Id) is null ? "Neuer Versandweg" : channel.Name)</h2></div>
+                <div class="row g-3 mb-2">
+                    <div class="col-md-3"><label class="form-label">Art</label><select class="form-select" @bind="channel.Kind">@foreach (var k in Enum.GetValues<NotificationChannelKind>()) { <option value="@k">@NotificationService.KindName(k)</option> }</select></div>
+                    <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" placeholder="z. B. SMS über sipgate" @bind="channel.Name" /></div>
+                    <div class="col-md-2 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" id="cen" @bind="channel.Enabled" /><label class="form-check-label" for="cen">aktiv</label></div></div>
+                </div>
+                <p class="caption mb-3">@Help(channel.Kind)</p>
+                @if (channel.Kind != NotificationChannelKind.Email)
+                {
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6"><label class="form-label">@UrlLabel(channel.Kind)</label><input class="form-control" @bind="channel.Url" /></div>
+                        <div class="col-md-3"><label class="form-label">@TokenLabel(channel.Kind)</label><input class="form-control" type="password" autocomplete="off" @bind="channel.Token" /></div>
+                        <div class="col-md-3"><label class="form-label">@SenderLabel(channel.Kind)</label><input class="form-control" @bind="channel.Sender" /></div>
+                    </div>
+                }
+                else if (!Mail.IsConfigured)
+                {
+                    <div class="alert alert-warning">Es ist noch kein SMTP-Server eingetragen (appsettings.json, Includis:Smtp).</div>
+                }
+                <div class="d-flex gap-2 align-items-end flex-wrap">
+                    <button class="btn btn-primary" @onclick="SaveChannel">Speichern</button>
+                    <button class="btn btn-outline-secondary" @onclick="() => channel = null">Abbrechen</button>
+                    @if (Data.NotificationChannels.Get(channel.Id) is not null)
+                    {
+                        <span class="ms-4 d-flex gap-2 align-items-end">
+                            <input class="form-control" style="width: 260px" placeholder="Testadresse" @bind="testAddress" />
+                            <button class="btn btn-outline-secondary" disabled="@testing" @onclick="Test">Testnachricht senden</button>
+                        </span>
+                        <button class="btn btn-outline-danger ms-auto" @onclick="DeleteChannel">Löschen</button>
+                    }
+                </div>
+            </section>
+        }
+        <section class="surface p-0">
+            @if (Data.NotificationChannels.All().Count == 0)
+            {
+                <div class="empty"><strong>Noch keine Versandwege</strong>E-Mail nutzt den SMTP-Server aus appsettings.json.</div>
+            }
+            else
+            {
+                <table class="table">
+                    <thead><tr><th>Name</th><th>Art</th><th>Adresse</th><th></th><th class="row-actions"></th></tr></thead>
+                    <tbody>
+                        @foreach (var c in Data.NotificationChannels.All().OrderBy(c => c.Name))
+                        {
+                            <tr>
+                                <td><strong>@c.Name</strong></td>
+                                <td>@NotificationService.KindName(c.Kind)</td>
+                                <td class="caption">@(c.Kind == NotificationChannelKind.Email ? "SMTP aus appsettings.json" : c.Url)</td>
+                                <td>@if (!c.Enabled) { <span class="tag">aus</span> }</td>
+                                <td class="row-actions"><button class="btn btn-sm btn-outline-secondary" @onclick="() => EditChannel(c)">Bearbeiten</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+
+        <section class="surface">
+            <div class="surface-header"><h2>Weitere Wege, die infrage kommen</h2></div>
+            <table class="table table-sm">
+                <thead><tr><th>Weg</th><th>Wofür</th><th>Anbindung in INCLUDIS</th></tr></thead>
+                <tbody>
+                    @foreach (var (name, use, how) in Proposals)
+                    {
+                        <tr><td><strong>@name</strong></td><td>@use</td><td class="caption">@how</td></tr>
+                    }
+                </tbody>
+            </table>
+        </section>
+        break;
+
+    default:
+        <section class="surface p-0">
+            @{ var log = Notifications.Log(200); }
+            @if (log.Count == 0)
+            {
+                <div class="empty"><strong>Noch nichts versendet</strong></div>
+            }
+            else
+            {
+                <table class="table">
+                    <thead><tr><th>Zeit</th><th>Versandweg</th><th>An</th><th>Betreff</th><th>Ergebnis</th></tr></thead>
+                    <tbody>
+                        @foreach (var e in log)
+                        {
+                            <tr class="@(e.Success ? string.Empty : "is-warning")">
+                                <td class="text-nowrap">@Fmt.Local(e.Timestamp)</td>
+                                <td>@e.Channel</td>
+                                <td class="caption">@e.Address</td>
+                                <td>@e.Subject</td>
+                                <td>@if (e.Success) { <span class="tag ok">gesendet</span> } else { <span class="tag warn">Fehler</span> <div class="caption">@e.Error</div> }</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+        break;
+}
+
+@code {
+    private static readonly string[] Tabs = ["Regeln", "Versandwege", "Protokoll"];
+
+    private static readonly (string Name, string Use, string How)[] Proposals =
+    [
+        ("Microsoft Teams", "Schichtleitung und Instandhaltung im Kanal, ohne Kosten je Nachricht", "eingebaut (Workflow-Webhook)"),
+        ("Push aufs Handy (ntfy)", "kostenlos, auch selbst gehostet im Werk; Priorität „hoch“ bei Alarmen", "eingebaut"),
+        ("Telegram", "kostenlos, Gruppen-Chats für Teams", "eingebaut (Bot)"),
+        ("Slack", "wo Slack statt Teams genutzt wird", "über Webhook (Slack „Incoming Webhook“ versteht das Feld text)"),
+        ("Signal", "datensparsam; kein offizieller Firmenzugang", "nur über ein selbst betriebenes Gateway (signal-cli) per Webhook"),
+        ("Sprachanruf", "Rufbereitschaft nachts: Anruf mit Ansage, bis jemand bestätigt", "über Twilio Voice oder sipgate per Webhook; später eigener Weg mit Eskalation"),
+        ("DECT-Telefone / Rufanlage", "üblich in Fabrikhallen (Ascom, Spectralink, Mitel); kein Smartphone nötig", "ESPA 4.4.4- oder IP-DECT-Gateway per Webhook; eigener Weg möglich"),
+        ("Andon-Leuchte / Signalsäule", "sichtbar an der Maschine oder in der Halle", "Webhook an ein E/A-Modul (z. B. Modbus/HTTP) oder OPC-UA-Ausgang"),
+        ("Hallen-Bildschirm", "Leitstand großformatig, Alarme blinken", "eingebaut: Leitstand-Seite im Vollbild"),
+        ("Smartwatch", "Werker an der Linie ohne Telefon in der Hand", "über ntfy-App oder Teams auf der Uhr"),
+        ("Ticket im Instandhaltungssystem", "Störung wird direkt Auftrag (SAP PM, Maintenance-Systeme)", "Webhook an die Schnittstelle des Systems"),
+    ];
+
+    private sealed class RuleEdit
+    {
+        public Guid Id;
+        public string Name { get; set; } = string.Empty;
+        public bool Enabled { get; set; } = true;
+        public List<NotificationEvent> Events = [];
+        public List<Guid> MachineIds = [];
+        public List<Guid> GroupIds = [];
+        public List<TargetEdit> Targets = [];
+    }
+
+    private sealed class TargetEdit
+    {
+        public Guid ChannelId { get; set; }
+        public string Address { get; set; } = string.Empty;
+    }
+
+    private sealed class ChannelEdit
+    {
+        public Guid Id;
+        public string Name { get; set; } = string.Empty;
+        public NotificationChannelKind Kind { get; set; }
+        public string? Url { get; set; }
+        public string? Token { get; set; }
+        public string? Sender { get; set; }
+        public bool Enabled { get; set; } = true;
+    }
+
+    private string tab = "Regeln";
+    private RuleEdit? rule;
+    private ChannelEdit? channel;
+    private string testAddress = string.Empty;
+    private bool testing;
+    private string? message;
+    private bool isError;
+
+    private string Scope(IReadOnlyList<Guid> machineIds, IReadOnlyList<Guid> groupIds) =>
+        machineIds.Count == 0 && groupIds.Count == 0 ? "alle" :
+        string.Join(", ", groupIds.Select(g => "Gruppe " + Data.Groups.Get(g)?.Name).Concat(machineIds.Select(m => Data.Machines.Get(m)?.Number)));
+
+    private string Placeholder(Guid channelId) => Data.NotificationChannels.Get(channelId)?.Kind switch
+    {
+        NotificationChannelKind.Email => "name@firma.de",
+        NotificationChannelKind.Sms or NotificationChannelKind.WhatsApp => "+49 170 1234567",
+        NotificationChannelKind.Telegram => "Chat-Id, z. B. -1001234567",
+        NotificationChannelKind.Push => "Thema, z. B. includis-pressen",
+        _ => "leer = Adresse des Versandwegs",
+    };
+
+    private static string Help(NotificationChannelKind k) => k switch
+    {
+        NotificationChannelKind.Email => "Versand über den SMTP-Server der Installation. Empfänger sind E-Mail-Adressen.",
+        NotificationChannelKind.Sms => "Gateway-Adresse eines SMS-Anbieters. Erkannt werden Twilio (Zugangsdaten „Sid:Token“) und sipgate („TokenId:Token“, Absender = SMS-Id). Andere: JSON {to, from, text} mit Bearer-Token, oder URL mit Platzhaltern {to}, {text}, {from} (GET).",
+        NotificationChannelKind.WhatsApp => "WhatsApp Business Cloud API von Meta: Telefonnummern-Id und dauerhaftes Zugriffstoken. Firmen dürfen außerhalb eines 24-Stunden-Gesprächs nur freigegebene Vorlagen senden: Vorlagenname eintragen (Vorlage mit zwei Textfeldern: Betreff, Text).",
+        NotificationChannelKind.Teams => "In Teams im Kanal einen Workflow „Bei Eingang einer Webhook-Anforderung im Kanal posten“ anlegen und die Adresse hier eintragen. Empfängeradresse kann leer bleiben.",
+        NotificationChannelKind.Telegram => "Bot über @BotFather anlegen, Token eintragen; Empfänger sind Chat-Ids (Person oder Gruppe).",
+        NotificationChannelKind.Push => "ntfy-Server (leer = ntfy.sh, besser selbst gehostet im Werk). Empfänger abonnieren in der ntfy-App ein Thema; das Thema ist die Adresse.",
+        _ => "JSON per POST an die Adresse: event, machine, subject, body, text, timestamp. Für Andon-Leuchten, Rufanlagen, Slack, Instandhaltungssysteme.",
+    };
+
+    private static string UrlLabel(NotificationChannelKind k) => k switch
+    {
+        NotificationChannelKind.WhatsApp => "Telefonnummern-Id",
+        NotificationChannelKind.Telegram => "API-Adresse (leer = Standard)",
+        NotificationChannelKind.Push => "ntfy-Server (leer = ntfy.sh)",
+        NotificationChannelKind.Sms => "Gateway-Adresse",
+        _ => "Webhook-Adresse",
+    };
+
+    private static string TokenLabel(NotificationChannelKind k) => k switch
+    {
+        NotificationChannelKind.Telegram => "Bot-Token",
+        NotificationChannelKind.Sms => "Zugangsdaten",
+        _ => "Token (optional)",
+    };
+
+    private static string SenderLabel(NotificationChannelKind k) => k switch
+    {
+        NotificationChannelKind.WhatsApp => "Vorlagenname",
+        NotificationChannelKind.Sms => "Absender",
+        _ => "Absender (optional)",
+    };
+
+    private void NewRule() => rule = new RuleEdit
+    {
+        Id = Guid.NewGuid(),
+        Events = [NotificationEvent.UnbookedDowntime, NotificationEvent.ProcessLimit, NotificationEvent.ToolLifeExceeded],
+    };
+
+    private void EditRule(NotificationRule r) => rule = new RuleEdit
+    {
+        Id = r.Id, Name = r.Name, Enabled = r.Enabled, Events = [.. r.Events], MachineIds = [.. r.MachineIds], GroupIds = [.. r.GroupIds],
+        Targets = [.. r.Targets.Select(t => new TargetEdit { ChannelId = t.ChannelId, Address = t.Address })],
+    };
+
+    private void ToggleEvent(NotificationEvent ev, ChangeEventArgs e)
+    {
+        if (e.Value is true)
+        {
+            rule!.Events.Add(ev);
+        }
+        else
+        {
+            rule!.Events.Remove(ev);
+        }
+    }
+
+    private void AddTarget() => rule!.Targets.Add(new TargetEdit { ChannelId = Data.NotificationChannels.All().OrderBy(c => c.Name).First().Id });
+
+    private void SaveRule()
+    {
+        var r = rule!;
+        if (string.IsNullOrWhiteSpace(r.Name) || r.Events.Count == 0 || r.Targets.Count == 0)
+        {
+            (message, isError) = ("Die Regel braucht einen Namen, mindestens einen Anlass und einen Empfänger.", true);
+            return;
+        }
+
+        Data.NotificationRules.Save(new NotificationRule(r.Id, r.Name.Trim())
+        {
+            Enabled = r.Enabled,
+            Events = [.. r.Events.Distinct()],
+            MachineIds = r.MachineIds,
+            GroupIds = r.GroupIds,
+            Targets = [.. r.Targets.Where(t => t.Address.Trim().Length > 0 || Data.NotificationChannels.Get(t.ChannelId)?.Kind is NotificationChannelKind.Teams or NotificationChannelKind.Webhook)
+                .Select(t => new NotificationTarget(t.ChannelId, t.Address.Trim()))],
+        });
+        rule = null;
+        (message, isError) = ("Regel gespeichert.", false);
+    }
+
+    private void DeleteRule()
+    {
+        Data.NotificationRules.Delete(rule!.Id);
+        rule = null;
+        (message, isError) = ("Regel gelöscht.", false);
+    }
+
+    private void NewChannel() => channel = new ChannelEdit { Id = Guid.NewGuid() };
+
+    private void EditChannel(NotificationChannel c)
+    {
+        channel = new ChannelEdit { Id = c.Id, Name = c.Name, Kind = c.Kind, Url = c.Url, Token = c.Token, Sender = c.Sender, Enabled = c.Enabled };
+        testAddress = string.Empty;
+    }
+
+    private void SaveChannel()
+    {
+        var c = channel!;
+        if (string.IsNullOrWhiteSpace(c.Name))
+        {
+            (message, isError) = ("Der Versandweg braucht einen Namen.", true);
+            return;
+        }
+
+        Data.NotificationChannels.Save(new NotificationChannel(c.Id, c.Name.Trim(), c.Kind)
+        {
+            Url = string.IsNullOrWhiteSpace(c.Url) ? null : c.Url.Trim(),
+            Token = string.IsNullOrWhiteSpace(c.Token) ? null : c.Token.Trim(),
+            Sender = string.IsNullOrWhiteSpace(c.Sender) ? null : c.Sender.Trim(),
+            Enabled = c.Enabled,
+        });
+        (message, isError) = ("Versandweg gespeichert. Mit einer Testnachricht prüfen.", false);
+    }
+
+    private async Task Test()
+    {
+        testing = true;
+        try
+        {
+            var ok = await Notifications.SendTestAsync(channel!.Id, testAddress.Trim(), CancellationToken.None);
+            var last = Notifications.Log(1).FirstOrDefault();
+            (message, isError) = ok ? ("Testnachricht gesendet.", false) : ($"Versand fehlgeschlagen: {last?.Error}", true);
+        }
+        finally
+        {
+            testing = false;
+        }
+    }
+
+    private void DeleteChannel()
+    {
+        Data.NotificationChannels.Delete(channel!.Id);
+        channel = null;
+        (message, isError) = ("Versandweg gelöscht.", false);
+    }
+}

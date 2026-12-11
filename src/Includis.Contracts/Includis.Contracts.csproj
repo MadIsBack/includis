@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Verträge zwischen Backend und allen Oberflächen (Web, App, Fremdsysteme). Keine Abhängigkeiten. -->
+  <PropertyGroup>
+    <RootNamespace>Includis.Contracts</RootNamespace>
+  </PropertyGroup>
+
+</Project>

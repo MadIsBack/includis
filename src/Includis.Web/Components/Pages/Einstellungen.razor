@@ -1,0 +1,135 @@
+@page "/einstellungen"
+@attribute [Authorize(Policy = Activities.SettingsEdit)]
+@rendermode InteractiveServer
+@inject IncludisData Data
+
+<PageTitle>Einstellungen – INCLUDIS 10.1</PageTitle>
+
+<PageHeader Title="Einstellungen" Description="Rechenregeln, Alarme, Terminal-Anmeldung, Planung und Schnittstellen. Gilt für die ganze Installation." />
+
+@if (message is not null)
+{
+    <div class="alert alert-success py-2">@message</div>
+}
+
+<div class="surface" style="max-width: 52rem">
+    <div class="mb-3">
+        <label class="form-label">Ausschuss im Auftrag</label>
+        <select class="form-select" @bind="scrapMode">
+            <option value="@ScrapMode.Booked">Manuell gebuchte Ausschussmenge</option>
+            <option value="@ScrapMode.ProducedMinusReportedGood">Produziert − gemeldete Gutmenge</option>
+        </select>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Ungebuchte Stillstände</label>
+        <select class="form-select" @bind="unbooked">
+            <option value="@UnbookedDowntimeMode.StandardReason">Eigener Standardgrund (wie INCLUDIS 8.5)</option>
+            <option value="@UnbookedDowntimeMode.NoReason">Ohne Grund</option>
+        </select>
+        <div class="form-text">In beiden Fällen senkt die Zeit die Verfügbarkeit. Ein Standardgrund kann nachträglich ersetzt werden.</div>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Benachrichtigung bei ungebuchtem Stillstand ab [min] (0 = aus)</label>
+        <input class="form-control" type="number" min="0" @bind="alertMinutes" />
+        <div class="form-text">Wer wie benachrichtigt wird (E-Mail, SMS, WhatsApp, Teams …), steht unter <a href="benachrichtigungen">Benachrichtigungen</a>.</div>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Anmeldung am Werkstatt-Terminal (gilt für alle Terminals)</label>
+        @foreach (var (mode, label) in LoginModes)
+        {
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="loginmode" id="lm-@mode" checked="@(loginMode == mode)" @onchange="() => loginMode = mode" />
+                <label class="form-check-label" for="lm-@mode">@label</label>
+            </div>
+        }
+        <div class="form-text">Die Anmeldeart legt die Verwaltung fest, nicht der Bediener. Ohne Anmeldung sind alle Werkstatt-Tätigkeiten für jeden möglich, Buchungen tragen keinen Namen. Die Personalnummer schützt nur gegen Versehen, nicht gegen Missbrauch.</div>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Standardsprache</label>
+        <select class="form-select" @bind="language">@foreach (var (lang, langName) in Texts.Languages) { <option value="@lang">@langName</option> }</select>
+    </div>
+    <hr />
+    <div class="row mb-3">
+        <div class="col-md-6">
+            <label class="form-label">Erwartete Leistung für die Plantafel [%]</label>
+            <input class="form-control" type="number" min="10" max="150" @bind="planningPercent" />
+            <div class="form-text">Solllaufzeit wird durch diesen Wert geteilt, damit Termine realistisch sind.</div>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Aufgabe nach n Takten außerhalb der Toleranz</label>
+            <input class="form-control" type="number" min="1" max="1000" @bind="cycleTaskCount" />
+            <div class="form-text">Die Toleranz ± % steht je Maschine in den Stammdaten.</div>
+        </div>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Rückmeldung an das ERP bei Auftragsende</label>
+        <select class="form-select" @bind="erpMode">
+            <option value="@ErpFeedbackMode.Off">Aus</option>
+            <option value="@ErpFeedbackMode.File">JSON-Datei in Verzeichnis schreiben</option>
+            <option value="@ErpFeedbackMode.Webhook">JSON per HTTP POST senden</option>
+        </select>
+        <input class="form-control mt-2" placeholder="Verzeichnis oder URL" @bind="erpTarget" />
+        <div class="form-text">Fehlgeschlagene Rückmeldungen werden jede Minute erneut versucht.</div>
+    </div>
+    <div class="mb-3 form-check">
+        <input class="form-check-input" type="checkbox" id="aiw" @bind="aiWrite" />
+        <label class="form-check-label" for="aiw">KI-Agenten dürfen buchen (MCP: Stillstandsgrund, Ausschuss, Aufgaben)</label>
+        <div class="form-text">Wirkt nur mit einem Schlüssel aus Includis:WriteApiKeys. Jede Buchung verlangt eine ausdrückliche Bestätigung.</div>
+    </div>
+    <button class="btn btn-success w-auto" @onclick="Save">Speichern</button>
+</div>
+
+@code {
+    private ScrapMode scrapMode;
+    private UnbookedDowntimeMode unbooked;
+    private int alertMinutes;
+    private TerminalLoginMode loginMode;
+
+    private static readonly (TerminalLoginMode, string)[] LoginModes =
+    [
+        (TerminalLoginMode.PersonnelNumber, "Personalnummer (Zifferntastatur am Bildschirm)"),
+        (TerminalLoginMode.Badge, "Ausweis (RFID-Leser)"),
+        (TerminalLoginMode.Password, "Benutzername und Kennwort"),
+        (TerminalLoginMode.None, "Ohne Anmeldung"),
+    ];
+    private string language = "de";
+    private string? message;
+    private int planningPercent;
+    private int cycleTaskCount;
+    private ErpFeedbackMode erpMode;
+    private string? erpTarget;
+    private bool aiWrite;
+
+    protected override void OnInitialized()
+    {
+        var s = Data.Settings;
+        scrapMode = s.ScrapMode;
+        unbooked = s.UnbookedDowntimeMode;
+        alertMinutes = s.UnbookedDowntimeAlertMinutes;
+        language = s.DefaultLanguage;
+        loginMode = s.TerminalLogin;
+        planningPercent = (int)Math.Round(s.PlanningPerformance * 100);
+        cycleTaskCount = s.CycleToleranceTaskCount;
+        erpMode = s.ErpFeedbackMode;
+        erpTarget = s.ErpFeedbackTarget;
+        aiWrite = s.AiWriteEnabled;
+    }
+
+    private void Save()
+    {
+        Data.SaveSettings(Data.Settings with
+        {
+            ScrapMode = scrapMode,
+            UnbookedDowntimeMode = unbooked,
+            UnbookedDowntimeAlertMinutes = Math.Max(0, alertMinutes),
+            DefaultLanguage = language,
+            TerminalLogin = loginMode,
+            PlanningPerformance = Math.Clamp(planningPercent, 10, 150) / 100.0,
+            CycleToleranceTaskCount = Math.Clamp(cycleTaskCount, 1, 1000),
+            ErpFeedbackMode = erpMode,
+            ErpFeedbackTarget = string.IsNullOrWhiteSpace(erpTarget) ? null : erpTarget.Trim(),
+            AiWriteEnabled = aiWrite,
+        });
+        message = "Gespeichert.";
+    }
+}

@@ -1,0 +1,145 @@
+﻿@page "/"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject MachineStatusService StatusService
+@inject MachineViewBuilder Views
+@inject IncludisData Data
+@inject GroupService Groups
+
+<PageTitle>Leitstand – INCLUDIS 10.1</PageTitle>
+
+<PageHeader Title="Leitstand" Description="Laufende Schicht, alle Maschinen. Farbe erscheint nur, wo etwas zu tun ist. Aktualisiert alle 10 Sekunden.">
+    <Actions>
+        <div style="min-width: 260px"><MachineSelect @bind-Value="selection" OnChanged="Load" /></div>
+        <a class="btn btn-outline-secondary" href="laufzeiten">Laufzeiten</a>
+        <a class="btn btn-outline-secondary" href="uebersicht">Als Tabelle</a>
+    </Actions>
+</PageHeader>
+
+@if (views is null)
+{
+    <p>Lade …</p>
+}
+else if (views.Count == 0)
+{
+    <div class="empty"><strong>Noch keine Maschinen</strong>Maschinen werden in den <a href="stammdaten">Stammdaten</a> angelegt.</div>
+}
+else
+{
+    var running = views.Count(v => v.Status.IsRunning);
+    var alarms = views.Count(v => v.Level == Level.Alarm);
+    var warnings = views.Count(v => v.Level == Level.Warning);
+    var shiftKpi = KpiAggregate.Combine([.. views.Where(v => v.Status.CurrentShift is not null).Select(v => v.Status.CurrentShift!)]);
+    <div class="hmi-summary">
+        <div class="item"><b>@running</b> von @views.Count laufen</div>
+        <div class="item"><b>@(views.Count - running)</b> stehen</div>
+        <div class="item">@if (alarms > 0) { <span class="state alarm">@alarms Alarm@(alarms == 1 ? string.Empty : "e")</span> } else { <span>keine Alarme</span> }</div>
+        <div class="item">@if (warnings > 0) { <span class="state warning">@warnings Warnung@(warnings == 1 ? string.Empty : "en")</span> } else { <span>keine Warnungen</span> }</div>
+        <div class="item">OEE Schicht <b>@Fmt.Percent(shiftKpi.Oee)</b> <span class="caption">Ziel @Fmt.Percent(Targets.Oee)</span></div>
+        <div class="item">Produziert <b>@Fmt.Number(shiftKpi.Produced)</b> Teile</div>
+        <div class="item" style="margin-left: auto">
+            <span class="timeline-legend">
+                <span><i style="background:#7a7a7a"></i>läuft</span>
+                <span><i style="background:#b4b4b4"></i>geplant</span>
+                <span><i style="background:#e0b000"></i>Stillstand mit Grund</span>
+                <span><i style="background:#c50f1f"></i>ohne Grund</span>
+            </span>
+        </div>
+    </div>
+
+    {
+        @foreach (var group in views.GroupBy(v => displayGroup.GetValueOrDefault(v.Status.Machine.Id, (999, "Ohne Gruppe"))).OrderBy(g => g.Key.Item1))
+        {
+            <section class="hmi-group">
+                <h2>@group.Key.Item2</h2>
+                <div class="hmi-grid">
+                    @foreach (var v in group)
+                    {
+                        var s = v.Status;
+                        <article class="tile is-@MachineView.Css(v.Level)">
+                            <div class="tile-head">
+                                <span class="no">@s.Machine.Number</span>
+                                <span class="name" title="@s.Machine.Name">@s.Machine.Name</span>
+                                <span class="state @MachineView.Css(v.StateLevel)">@v.StateText</span>
+                            </div>
+                            <div class="tile-row caption"><span>@v.Since</span><span>@s.CurrentShiftName</span></div>
+                            <div class="order">
+                                @if (s.ActiveOrder is { } o)
+                                {
+                                    <span><strong>@o.Number</strong> · @Data.Articles.Get(o.ArticleId)?.Number · Soll @Fmt.Number(o.TargetQuantity)</span>
+                                }
+                                else
+                                {
+                                    <span class="caption">kein Auftrag</span>
+                                }
+                            </div>
+                            @if (s.CurrentShift is { } k)
+                            {
+                                <div class="oee">
+                                    <div>
+                                        <Gauge Label="V" Value="k.EffectiveAvailability" Target="Targets.Availability" Title="Effektive Verfügbarkeit" />
+                                        <Gauge Label="L" Value="k.Performance" Target="Targets.Performance" Title="Leistung" />
+                                        <Gauge Label="Q" Value="k.Quality" Target="Targets.Quality" Warn="0.95" Title="Qualität" />
+                                    </div>
+                                    <div class="text-end">
+                                        <div class="caption">OEE</div>
+                                        <div class="big">@(k.Oee is { } oee ? Fmt.Dec(oee * 100, "0") : "–")<small>%</small></div>
+                                        <div class="caption">@Fmt.Number(k.Produced) Teile</div>
+                                    </div>
+                                </div>
+                            }
+                            <ShiftTimeline Shift="v.Shift" Segments="v.Timeline" />
+                            @if (v.Issues.Count > 0)
+                            {
+                                <div class="issues">
+                                    @foreach (var i in v.Issues)
+                                    {
+                                        <span class="issue @MachineView.Css(i.Level)">@i.Text</span>
+                                    }
+                                </div>
+                            }
+                            <div class="d-flex gap-3 small">
+                                <a href="werkstatt?maschine=@s.Machine.Number">Terminal</a>
+                                <a href="auswertungen?maschine=@s.Machine.Number">Auswertung</a>
+                            </div>
+                        </article>
+                    }
+                </div>
+            </section>
+        }
+    }
+    }
+}
+
+@code {
+    private IReadOnlyList<MachineView>? views;
+    private Timer? timer;
+    private string selection = "*";
+    private Dictionary<Guid, (int, string)> displayGroup = [];
+
+    private void Load()
+    {
+        var tree = Groups.Tree();
+        displayGroup = Data.Machines.All().ToDictionary(m => m.Id, m =>
+        {
+            var i = tree.ToList().FindIndex(n => n.Group.MachineIds.Contains(m.Id));
+            return i < 0 ? (999, "Ohne Gruppe") : (i, tree[i].Path);
+        });
+        var ids = MachineSelect.Resolve(selection, Data, Groups).Select(m => m.Id).ToHashSet();
+        views = Views.All(StatusService.All().Where(s => ids.Contains(s.Machine.Id))
+            .OrderBy(s => displayGroup.GetValueOrDefault(s.Machine.Id, (999, string.Empty)).Item1).ThenBy(s => s.Machine.Number));
+    }
+
+    protected override void OnInitialized()
+    {
+        Load();
+        timer = new Timer(_ => InvokeAsync(() =>
+        {
+            Load();
+            StateHasChanged();
+        }), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+    }
+
+    public void Dispose() => timer?.Dispose();
+}

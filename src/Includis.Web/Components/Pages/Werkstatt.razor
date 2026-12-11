@@ -1,0 +1,671 @@
+@page "/werkstatt"
+@layout TerminalLayout
+@rendermode InteractiveServer
+@implements IDisposable
+@inject IncludisData Data
+@inject OrderService Orders
+@inject DowntimeService Downtimes
+@inject MachineStatusService StatusService
+@inject AccessService Access
+@inject KpiService Kpis
+@inject Texts Texts
+@inject TaskService Tasks
+@inject LabelService Labels
+@inject DocumentService Documents
+@inject DocumentLinks Links
+@inject MachineViewBuilder Views
+@inject ReasonService Reasons
+
+<PageTitle>@T("terminal.title") – INCLUDIS 10.1</PageTitle>
+
+@* Werkstatt-Terminal für Full-HD-Touchscreens (1920 × 1080) nach ISA-101: kein Menü, graue Grundfläche,
+   große neutrale Bedienflächen, Farbe nur bei Abweichung. Die Anmeldeart ist zentral eingestellt. *@
+<div class="terminal">
+    <header class="terminal-header">
+        <span class="brand">INCLUDIS</span>
+        <button class="tbtn small machine-picker" @onclick="() => picking = !picking">
+            @if (machine is { } hm)
+            {
+                <span><strong>@hm.Number</strong> · @hm.Name</span>
+                @if (hm.Kind == WorkplaceKind.Manual) { <span class="tag">@T("terminal.manualWorkplace")</span> }
+            }
+            else
+            {
+                <span>@T("terminal.chooseMachine")</span>
+            }
+            <span aria-hidden="true">▾</span>
+        </button>
+        <span class="spacer"></span>
+        <span class="clock">@Clock</span>
+        @if (user is not null)
+        {
+            <span class="user-chip">@user.DisplayName</span>
+            <button class="tbtn small header-btn" @onclick="Logout"><Icon Name="logout" /> @T("terminal.logout")</button>
+        }
+        <select class="form-select header-select" @bind="language" aria-label="@T("terminal.language")">
+            @foreach (var (lang, langName) in Texts.Languages)
+            {
+                <option value="@lang">@langName</option>
+            }
+        </select>
+    </header>
+
+    @if (message is not null)
+    {
+        <div class="terminal-message @(messageIsError ? "error" : "ok")" role="status">@message</div>
+    }
+
+    @if (picking || machine is null)
+    {
+        <div class="terminal-overlay">
+            <section class="panel" style="max-width: 1400px; width: 100%">
+                <h2>@T("terminal.chooseMachine")</h2>
+                <div class="reason-grid" style="grid-template-columns: repeat(5, 1fr)">
+                    @foreach (var m in Data.Machines.All().OrderBy(m => m.Number))
+                    {
+                        <button class="tbtn @(m.Id == MachineId ? "primary" : string.Empty)" @onclick="() => SelectMachine(m.Id)">
+                            @m.Number<small>@m.Name@(m.Kind == WorkplaceKind.Manual ? " · " + T("terminal.manualWorkplace") : string.Empty)</small>
+                        </button>
+                    }
+                </div>
+                @if (machine is not null)
+                {
+                    <button class="tbtn small mt-3" @onclick="() => picking = false">@T("terminal.cancel")</button>
+                }
+            </section>
+        </div>
+    }
+    else if (NeedsLogin)
+    {
+        <div class="terminal-overlay">
+            <section class="panel login-panel">
+                <h2>@T("terminal.login")</h2>
+                @switch (Mode)
+                {
+                    case TerminalLoginMode.PersonnelNumber:
+                        <p class="caption mb-3">@T("terminal.enterPersonnelNumber")</p>
+                        <NumPad @bind-Value="loginText" SubmitText="@T("terminal.login")" OnSubmit="v => DoLogin(v, null)" />
+                        break;
+                    case TerminalLoginMode.Badge:
+                        <p class="mb-3" style="font-size: 20px">@T("terminal.holdBadge")</p>
+                        <input class="form-control" type="password" autofocus @bind="loginText" @bind:event="oninput" @onkeydown="BadgeKey" autocomplete="off" aria-label="@T("terminal.badge")" />
+                        <p class="caption mt-2">@T("terminal.badgeHint")</p>
+                        break;
+                    default:
+                        <label class="form-label">@T("terminal.username")</label>
+                        <input class="form-control mb-3" @bind="loginText" @bind:event="oninput" autocomplete="username" />
+                        <label class="form-label">@T("terminal.password")</label>
+                        <input class="form-control" type="password" @bind="password" @bind:event="oninput" @onkeydown="PasswordKey" autocomplete="current-password" />
+                        <button class="tbtn primary w-100 mt-3" @onclick="() => DoLogin(loginText, password)">@T("terminal.login")</button>
+                        break;
+                }
+            </section>
+        </div>
+    }
+    else if (view is { } v && machine is { } mc)
+    {
+        var s = v.Status;
+        <div class="terminal-body">
+            <aside class="terminal-status">
+                <section class="panel is-@MachineView.Css(v.Level)">
+                    <div class="d-flex align-items-center gap-3 mb-1">
+                        <span class="state @MachineView.Css(v.StateLevel)" style="font-size: 20px; padding: 6px 14px">@v.StateText</span>
+                    </div>
+                    <div class="caption mb-3" style="font-size: 15px">@v.Since</div>
+                    <div class="facts mb-3">
+                        @if (mc.Kind == WorkplaceKind.Machine)
+                        {
+                            <div class="fact"><span class="k">@T("terminal.lastCycle")</span><span class="v">@(s.LastCycleSeconds is { } c ? Fmt.Dec(c, "0.0") : "–") <small class="caption">s</small></span></div>
+                        }
+                        <div class="fact"><span class="k">@T("terminal.oeeShift")</span><span class="v">@(s.CurrentShift?.Oee is { } oee ? Fmt.Dec(oee * 100, "0") : "–") <small class="caption">%</small></span></div>
+                        <div class="fact"><span class="k">@T("terminal.partsShift")</span><span class="v">@Fmt.Number(s.CurrentShift?.Produced ?? 0)</span></div>
+                    </div>
+                    @if (s.CurrentShift is { } k)
+                    {
+                        <Gauge Label="V" Value="k.EffectiveAvailability" Target="Targets.Availability" Title="Verfügbarkeit" />
+                        <Gauge Label="L" Value="k.Performance" Target="Targets.Performance" Title="Leistung" />
+                        <Gauge Label="Q" Value="k.Quality" Target="Targets.Quality" Warn="0.95" Title="Qualität" />
+                        <div class="caption mt-3 mb-1">@s.CurrentShiftName</div>
+                        <ShiftTimeline Shift="v.Shift" Segments="v.Timeline" TimeZone="Data.TimeZoneOf(mc)" ShowScale="true" />
+                    }
+                    @if (s.Tool is { } t && t.Life is { } life)
+                    {
+                        <div class="caption mt-3">@T("terminal.tool") @t.Tool.Number</div>
+                        <div class="meter">
+                            <span class="track"><span class="fill @(t.Exceeded ? "alarm" : t.Warning ? "warn" : string.Empty)" style="width: @Math.Min(100, (int)((t.Share ?? 0) * 100))%"></span></span>
+                            <span class="val" style="width: auto">@Fmt.Number(t.Strokes) / @Fmt.Number(life)</span>
+                        </div>
+                    }
+                    @if (v.Issues.Count > 0)
+                    {
+                        <div class="issues mt-3">
+                            @foreach (var i in v.Issues)
+                            {
+                                <span class="issue @MachineView.Css(i.Level)" style="font-size: 15px">@i.Text</span>
+                            }
+                        </div>
+                    }
+                </section>
+            </aside>
+
+            <main class="terminal-main">
+                <nav class="terminal-tabs" role="tablist">
+                    <button role="tab" class="@(tab == Tab.Order ? "on" : string.Empty)" @onclick="() => tab = Tab.Order">@T("terminal.order")</button>
+                    @if (mc.Kind == WorkplaceKind.Machine)
+                    {
+                        <button role="tab" class="@(tab == Tab.Stops ? "on" : string.Empty) @(openStops.Count > 0 ? "attention" : string.Empty)" @onclick="() => tab = Tab.Stops">
+                            @T("terminal.openStops") @if (openStops.Count > 0) { <span class="count">@openStops.Count</span> }
+                        </button>
+                    }
+                    @if (active is not null)
+                    {
+                        <button role="tab" class="@(tab == Tab.Quantities ? "on" : string.Empty)" @onclick="() => tab = Tab.Quantities">@T("terminal.quantities")</button>
+                    }
+                    <button role="tab" class="@(tab == Tab.Tasks ? "on" : string.Empty)" @onclick="() => tab = Tab.Tasks">
+                        @T("terminal.tasks") @if (openTasks.Count > 0) { <span class="count neutral">@openTasks.Count</span> }
+                    </button>
+                    @if (active is not null)
+                    {
+                        <button role="tab" class="@(tab == Tab.Info ? "on" : string.Empty)" @onclick="() => tab = Tab.Info">@T("terminal.documents")</button>
+                    }
+                </nav>
+
+                <section class="panel tab-panel">
+                    @switch (tab)
+                    {
+                        case Tab.Stops:
+                            @if (openStops.Count == 0)
+                            {
+                                <div class="empty"><strong>@T("terminal.noOpenStops")</strong></div>
+                            }
+                            else
+                            {
+                                <div class="stop-list mb-3">
+                                    @foreach (var stop in openStops)
+                                    {
+                                        <button class="tbtn small justify-content-between @(selectedStop == stop ? "primary" : string.Empty)" @onclick="() => selectedStop = stop">
+                                            <span>@Fmt.Local(stop.Interval.Start) – @Fmt.Local(stop.Interval.End)</span>
+                                            <span>@Fmt.Minutes(stop.Interval.Duration)</span>
+                                        </button>
+                                    }
+                                </div>
+                                @if (selectedStop is { } st && CanActivity(Activities.DowntimeBook))
+                                {
+                                    <div class="caption mb-2">@T("terminal.reason")</div>
+                                    <ReasonGrid Reasons="Reasons.DowntimeReasonsFor(MachineId)" OnPick="r => AssignStop(st, r)" />
+                                }
+                            }
+                            break;
+
+                        case Tab.Quantities when active is { } qo:
+                            <div class="segmented mb-3" role="tablist">
+                                @if (mc.Kind == WorkplaceKind.Manual)
+                                {
+                                    <button class="@(quantityTab == 3 ? "on" : string.Empty)" @onclick="() => quantityTab = 3">@T("terminal.reportParts")</button>
+                                }
+                                <button class="@(quantityTab == 0 ? "on" : string.Empty)" @onclick="() => quantityTab = 0">@T("terminal.bookScrap")</button>
+                                <button class="@(quantityTab == 1 ? "on" : string.Empty)" @onclick="() => quantityTab = 1">@T("terminal.reportGood")</button>
+                                @if (mc.Kind == WorkplaceKind.Machine)
+                                {
+                                    <button class="@(quantityTab == 2 ? "on" : string.Empty)" @onclick="() => quantityTab = 2">@T("terminal.setupParts")</button>
+                                }
+                            </div>
+                            <div class="quantity-layout">
+                                <div>
+                                    <NumPad @bind-Value="amount" SubmitText="@T("terminal.book")" OnSubmit="v => BookAmount(qo, v)" />
+                                </div>
+                                <div>
+                                    @if (quantityTab == 3)
+                                    {
+                                        <div class="caption mb-2">@T("terminal.quick")</div>
+                                        <div class="tbtn-row">
+                                            @foreach (var q in new[] { 1, 5, 10, 25 })
+                                            {
+                                                <button class="tbtn" @onclick="() => BookAmount(qo, q.ToString())">+ @q</button>
+                                            }
+                                        </div>
+                                        <p class="caption mt-3">@T("terminal.reportPartsHint")</p>
+                                    }
+                                    else if (quantityTab == 0)
+                                    {
+                                        <div class="caption mb-2">@T("terminal.reason")</div>
+                                        <div class="reason-grid">
+                                            @foreach (var r in Reasons.ScrapReasonsFor(MachineId))
+                                            {
+                                                <button class="tbtn small @(scrapReasonId == r.Id ? "primary" : string.Empty)" @onclick="() => scrapReasonId = r.Id">@r.Name</button>
+                                            }
+                                        </div>
+                                    }
+                                    else if (quantityTab == 1)
+                                    {
+                                        <p class="caption">@T("terminal.reportGoodHint") @Fmt.Number(qo.ReportedGood ?? 0)</p>
+                                    }
+                                    else
+                                    {
+                                        <p class="caption">@T("terminal.setupPartsHint") @Fmt.Number(qo.TransferredSetupParts)</p>
+                                    }
+                                </div>
+                            </div>
+                            break;
+
+                        case Tab.Tasks:
+                            @if (openTasks.Count == 0)
+                            {
+                                <div class="empty"><strong>@T("terminal.noTasks")</strong></div>
+                            }
+                            @foreach (var task in openTasks)
+                            {
+                                <div class="d-flex justify-content-between align-items-center gap-3 border-top py-3">
+                                    <span><strong style="font-size: 18px">@task.Title</strong><br /><span class="caption">@Fmt.Local(task.CreatedAt) · @task.Details</span></span>
+                                    <button class="tbtn small" @onclick="() => CompleteTask(task)"><Icon Name="check" /> @T("terminal.taskDone")</button>
+                                </div>
+                            }
+                            break;
+
+                        case Tab.Info when active is { } io:
+                            @if (Documents.ForArticle(io.ArticleId) is { Count: > 0 } docs)
+                            {
+                                <h2>@T("terminal.documents")</h2>
+                                <div class="tbtn-row mb-4">
+                                    @foreach (var d in docs)
+                                    {
+                                        <a class="tbtn" href="@Links.Create(d.Id)" target="_blank"><Icon Name="doc" /> @d.Name</a>
+                                    }
+                                </div>
+                            }
+                            @if (labelTemplates.Count > 0 && labelPrinters.Count > 0)
+                            {
+                                <h2>@T("terminal.printLabel")</h2>
+                                <div class="row g-3 align-items-end">
+                                    <div class="col-4"><label class="form-label">@T("terminal.template")</label><select class="form-select" @bind="labelTemplateId">@foreach (var l in labelTemplates) { <option value="@l.Id">@l.Name</option> }</select></div>
+                                    <div class="col-3"><label class="form-label">@T("terminal.printer")</label><select class="form-select" @bind="labelPrinterId">@foreach (var p in labelPrinters) { <option value="@p.Id">@p.Name</option> }</select></div>
+                                    <div class="col-2"><label class="form-label">@T("terminal.quantityPerContainer")</label><input class="form-control" type="number" min="1" @bind="labelQuantity" /></div>
+                                    <div class="col-1"><label class="form-label">@T("terminal.copies")</label><input class="form-control" type="number" min="1" max="100" @bind="labelCopies" /></div>
+                                    <div class="col-2"><button class="tbtn w-100" disabled="@printing" @onclick="() => Print(io)"><Icon Name="print" /> @T("terminal.print")</button></div>
+                                </div>
+                            }
+                            break;
+
+                        default:
+                            @if (active is { } ao)
+                            {
+                                var ok = orderKpi;
+                                var good = ok?.Quantities.Good ?? 0;
+                                var wpStatus = Orders.WorkplaceStatus(ao.Id, MachineId);
+                                var others = Orders.ActiveWorkplaces(ao.Id).Where(w => w != MachineId).Select(w => Data.Machines.Get(w)?.Number).ToList();
+                                <div class="d-flex align-items-baseline gap-3 flex-wrap mb-1">
+                                    <h2 class="mb-0" style="font-size: 26px">@ao.Number @(ao.Operation is { } op ? $"/ {op}" : string.Empty)</h2>
+                                    <span class="state @(wpStatus == OrderStatus.Interrupted ? "warning" : wpStatus == OrderStatus.Production ? "normal" : "info")" style="font-size: 15px">@T($"status.{wpStatus}")</span>
+                                </div>
+                                <div class="caption mb-3" style="font-size: 15px">
+                                    @T("terminal.article") @Data.Articles.Get(ao.ArticleId)?.Number · @Data.Articles.Get(ao.ArticleId)?.Name
+                                    @if (others.Count > 0) { <span> · @T("terminal.alsoOn") @string.Join(", ", others)</span> }
+                                </div>
+                                <div class="order-progress mb-2"><span class="v" style="width: @Math.Min(100, ao.TargetQuantity > 0 ? good * 100 / ao.TargetQuantity : 0)%"></span></div>
+                                <div class="facts mb-4">
+                                    <div class="fact"><span class="k">@T("terminal.target")</span><span class="v">@Fmt.Number(ao.TargetQuantity)</span></div>
+                                    <div class="fact"><span class="k">@T("terminal.good")</span><span class="v">@Fmt.Number(good)</span></div>
+                                    <div class="fact"><span class="k">@T("terminal.scrap")</span><span class="v">@Fmt.Number(ok?.Quantities.Scrap ?? 0)</span></div>
+                                    <div class="fact"><span class="k">@T("terminal.remaining")</span><span class="v">@Fmt.Number(Math.Max(0, ao.TargetQuantity - good))</span></div>
+                                    <div class="fact"><span class="k">@T("terminal.targetCycle")</span><span class="v">@Fmt.Dec(ao.TargetCycle.TotalSeconds, "0.#") <small class="caption">s</small></span></div>
+                                </div>
+
+                                @if (choosingInterrupt)
+                                {
+                                    <div class="caption mb-2">@T("terminal.reason")</div>
+                                    <ReasonGrid Reasons="Reasons.DowntimeReasonsFor(MachineId)" OnPick="r => Go(ao, OrderStatus.Interrupted, r)" />
+                                    <button class="tbtn small mt-3" @onclick="() => choosingInterrupt = false">@T("terminal.cancel")</button>
+                                }
+                                else
+                                {
+                                    <div class="tbtn-row">
+                                        @if (Can(ao, OrderStatus.Setup)) { <button class="tbtn" @onclick="() => Go(ao, OrderStatus.Setup, null)"><Icon Name="setup" /> @T("action.setup")</button> }
+                                        @if (Can(ao, OrderStatus.Production)) { <button class="tbtn primary" @onclick="() => Go(ao, OrderStatus.Production, null)"><Icon Name="play" /> @T("action.start")</button> }
+                                        @if (Can(ao, OrderStatus.Interrupted)) { <button class="tbtn" @onclick="() => choosingInterrupt = true"><Icon Name="pause" /> @T("action.interrupt")</button> }
+                                        @if (Can(ao, OrderStatus.Finished)) { <button class="tbtn" @onclick="() => Go(ao, OrderStatus.Finished, null)"><Icon Name="stop" /> @(others.Count > 0 ? T("action.leave") : T("action.finish"))</button> }
+                                    </div>
+                                }
+                                @if (openOrders.Count > 0)
+                                {
+                                    <h3 class="mt-4 mb-2" style="font-size: 17px">@T("terminal.next")</h3>
+                                    @foreach (var nx in openOrders.Take(4))
+                                    {
+                                        <div class="d-flex gap-3 border-top py-2" style="font-size: 16px">
+                                            <strong style="min-width: 120px">@nx.Number</strong>
+                                            <span class="flex-grow-1">@Data.Articles.Get(nx.ArticleId)?.Number · @Data.Articles.Get(nx.ArticleId)?.Name</span>
+                                            <span>@Fmt.Number(nx.TargetQuantity)</span>
+                                            <span class="caption" style="min-width: 120px; text-align: right">@(nx.DueDate is { } nd ? Fmt.Local(nd) : string.Empty)</span>
+                                        </div>
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                <h2>@T("terminal.noOrder") – @T("terminal.openOrders")</h2>
+                                @if (openOrders.Count == 0)
+                                {
+                                    <div class="empty"><strong>@T("terminal.noOpenOrders")</strong></div>
+                                }
+                                <div class="d-flex flex-column">
+                                    @foreach (var ord in openOrders.Take(8))
+                                    {
+                                        var joining = ord.MachineId != MachineId;
+                                        <div class="d-flex align-items-center gap-3 border-top py-2">
+                                            <div class="flex-grow-1">
+                                                <strong style="font-size: 18px">@ord.Number</strong> @(ord.Operation is { } op ? $"/ {op}" : string.Empty)
+                                                @if (joining) { <span class="tag">@T("terminal.join"): @string.Join(", ", Orders.ActiveWorkplaces(ord.Id).Select(w => Data.Machines.Get(w)?.Number))</span> }
+                                                <div class="caption">@Data.Articles.Get(ord.ArticleId)?.Number · @Fmt.Number(ord.TargetQuantity) · @(ord.DueDate is { } due ? Fmt.Local(due) : string.Empty)</div>
+                                            </div>
+                                            @if (Can(ord, OrderStatus.Setup) && !joining) { <button class="tbtn small" @onclick="() => Go(ord, OrderStatus.Setup, null)"><Icon Name="setup" /> @T("action.setup")</button> }
+                                            @if (Can(ord, OrderStatus.Production)) { <button class="tbtn small primary" @onclick="() => Go(ord, OrderStatus.Production, null)"><Icon Name="play" /> @(joining ? T("terminal.join") : T("action.start"))</button> }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            break;
+                    }
+                </section>
+            </main>
+        </div>
+    }
+</div>
+
+@code {
+    private enum Tab
+    {
+        Order,
+        Stops,
+        Quantities,
+        Tasks,
+        Info,
+    }
+
+    private string language = "de";
+    private Guid MachineId { get; set; }
+    private Machine? machine;
+    private string loginText = string.Empty;
+    private string password = string.Empty;
+    private User? user;
+    private MachineStatus? status;
+    private ProductionOrder? active;
+    private OrderKpi? orderKpi;
+    private IReadOnlyList<ProductionOrder> openOrders = [];
+    private IReadOnlyList<StopInfo> openStops = [];
+    private IReadOnlyList<ShopfloorTask> openTasks = [];
+    private List<LabelTemplate> labelTemplates = [];
+    private List<LabelPrinter> labelPrinters = [];
+    private Guid labelTemplateId;
+    private Guid labelPrinterId;
+    private long labelQuantity;
+    private int labelCopies = 1;
+    private bool printing;
+    private bool choosingInterrupt;
+    private bool picking;
+    private Guid scrapReasonId;
+    private string amount = string.Empty;
+    private string? message;
+    private bool messageIsError;
+    private MachineView? view;
+    private StopInfo? selectedStop;
+    private int quantityTab;
+    private Tab tab = Tab.Order;
+    private Timer? timer;
+
+    [SupplyParameterFromQuery(Name = "maschine")]
+    public string? MachineNumber { get; set; }
+
+    private string T(string key) => Texts.Get(language, key);
+
+    private TerminalLoginMode Mode => Data.Settings.TerminalLogin;
+
+    private bool NeedsLogin => Mode != TerminalLoginMode.None && user is null;
+
+    private string Clock => machine is null ? string.Empty : TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Data.TimeZoneOf(machine)).ToString("HH:mm");
+
+    protected override void OnInitialized()
+    {
+        language = Data.Settings.DefaultLanguage;
+        if (MachineNumber is not null && Data.MachineByNumber(MachineNumber) is { } m)
+        {
+            MachineId = m.Id;
+        }
+
+        Refresh();
+        timer = new Timer(_ => InvokeAsync(() =>
+        {
+            Refresh(keepMessage: true);
+            StateHasChanged();
+        }), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+    }
+
+    public void Dispose() => timer?.Dispose();
+
+    private void SelectMachine(Guid id)
+    {
+        MachineId = id;
+        picking = false;
+        tab = Tab.Order;
+        Refresh();
+    }
+
+    private void Refresh(bool keepMessage = false)
+    {
+        if (!keepMessage)
+        {
+            choosingInterrupt = false;
+        }
+
+        machine = Data.Machines.Get(MachineId);
+        if (machine is null)
+        {
+            status = null;
+            active = null;
+            view = null;
+            openStops = [];
+            return;
+        }
+
+        quantityTab = machine.Kind == WorkplaceKind.Manual && quantityTab == 2 ? 3 : machine.Kind == WorkplaceKind.Machine && quantityTab == 3 ? 0 : quantityTab;
+        status = StatusService.Status(MachineId);
+        active = Orders.ActiveOrder(MachineId);
+        orderKpi = active is null ? null : SafeOrderKpi(active.Id);
+        openOrders = Orders.OpenOrders(MachineId);
+        openStops = machine.Kind == WorkplaceKind.Manual ? [] : Downtimes.OpenStops(MachineId, TimeSpan.FromHours(12));
+        openTasks = [.. Tasks.Open().Where(t => t.MachineId == MachineId)];
+        view = Views.Build(status, openTasks.Count);
+        selectedStop = openStops.Count == 1 ? openStops[0] : openStops.FirstOrDefault(x => x == selectedStop);
+        var scrapReasons = Reasons.ScrapReasonsFor(MachineId);
+        if (scrapReasons.All(r => r.Id != scrapReasonId))
+        {
+            scrapReasonId = scrapReasons.Select(r => r.Id).FirstOrDefault();
+        }
+
+        labelTemplates = [.. Data.LabelTemplates.All().OrderBy(l => l.Name)];
+        labelPrinters = [.. Data.LabelPrinters.All().OrderBy(p => p.Name)];
+        if (labelTemplates.All(l => l.Id != labelTemplateId))
+        {
+            labelTemplateId = labelTemplates.Select(l => l.Id).FirstOrDefault();
+        }
+
+        if (labelPrinters.All(p => p.Id != labelPrinterId))
+        {
+            labelPrinterId = labelPrinters.Select(p => p.Id).FirstOrDefault();
+        }
+
+        if (active is null && tab is Tab.Quantities or Tab.Info)
+        {
+            tab = Tab.Order;
+        }
+    }
+
+    private OrderKpi? SafeOrderKpi(Guid orderId)
+    {
+        try
+        {
+            return Kpis.ForOrder(orderId);
+        }
+        catch (IncludisException)
+        {
+            return null;
+        }
+    }
+
+    private void BadgeKey(KeyboardEventArgs e)
+    {
+        // RFID-Leser arbeiten als Tastatur und schließen mit Enter ab.
+        if (e.Key == "Enter")
+        {
+            DoLogin(loginText, null);
+        }
+    }
+
+    private void PasswordKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            DoLogin(loginText, password);
+        }
+    }
+
+    private void DoLogin(string identifier, string? pw)
+    {
+        user = Access.TerminalLogin(identifier, pw);
+        loginText = string.Empty;
+        password = string.Empty;
+        Show(user is null ? T("terminal.unknownUser") : null, user is null);
+        if (user is not null)
+        {
+            language = user.Language;
+        }
+    }
+
+    private bool CanActivity(string activity) =>
+        machine is { } m && Access.CanOnTerminal(user, activity, m.PlantId);
+
+    private void Logout()
+    {
+        user = null;
+        message = null;
+    }
+
+    private static string ActivityFor(OrderStatus target) => target switch
+    {
+        OrderStatus.Setup => Activities.OrderSetup,
+        OrderStatus.Production => Activities.OrderStart,
+        OrderStatus.Interrupted => Activities.OrderInterrupt,
+        _ => Activities.OrderFinish,
+    };
+
+    private bool Can(ProductionOrder order, OrderStatus target)
+    {
+        var current = Orders.WorkplaceStatus(order.Id, MachineId);
+        if (current == OrderStatus.Finished)
+        {
+            current = OrderStatus.Created;
+        }
+
+        return OrderTransitions.IsAllowed(current, target) && Access.CanOnTerminal(user, ActivityFor(target), order.PlantId);
+    }
+
+    private void Go(ProductionOrder order, OrderStatus target, Guid? reasonId) => Do(() =>
+    {
+        if (!Can(order, target))
+        {
+            throw new IncludisException(T("terminal.noRight"));
+        }
+
+        Orders.Transition(order.Id, target, user?.Id, reasonId, MachineId);
+        choosingInterrupt = false;
+    });
+
+    private void BookAmount(ProductionOrder order, string value) => Do(() =>
+    {
+        if (!long.TryParse(value, out var q) || q < 0)
+        {
+            throw new IncludisException(T("terminal.invalidQuantity"));
+        }
+
+        RequireActivity(Activities.ScrapBook, order.PlantId);
+        switch (quantityTab)
+        {
+            case 3:
+                Orders.BookQuantity(order.Id, MachineId, q, user?.Id);
+                break;
+            case 0:
+                Orders.BookScrap(order.Id, q, scrapReasonId == Guid.Empty ? null : scrapReasonId, user?.Id, MachineId);
+                break;
+            case 1:
+                Orders.ReportGood(order.Id, q);
+                break;
+            default:
+                Orders.TransferSetupParts(order.Id, q);
+                break;
+        }
+
+        amount = string.Empty;
+    });
+
+    private void AssignStop(StopInfo stop, Guid reasonId) => Do(() =>
+    {
+        RequireActivity(Activities.DowntimeBook, machine!.PlantId);
+        Downtimes.Assign(MachineId, stop.Interval, reasonId, user?.Id);
+        selectedStop = null;
+    });
+
+    private void CompleteTask(ShopfloorTask task) => Do(() =>
+    {
+        if (user is null && Mode != TerminalLoginMode.None)
+        {
+            throw new IncludisException(T("terminal.noRight"));
+        }
+
+        Tasks.Complete(task.Id, user?.Id, null);
+    });
+
+    private async Task Print(ProductionOrder order)
+    {
+        printing = true;
+        try
+        {
+            await Labels.PrintAsync(labelTemplateId, labelPrinterId, order.Id, labelQuantity, labelCopies, user, CancellationToken.None);
+            Show(T("terminal.printed"), false);
+        }
+        catch (IncludisException ex)
+        {
+            Show(ex.Message, true);
+        }
+        finally
+        {
+            printing = false;
+        }
+    }
+
+    private void RequireActivity(string activity, Guid plantId)
+    {
+        if (!Access.CanOnTerminal(user, activity, plantId))
+        {
+            throw new IncludisException(T("terminal.noRight"));
+        }
+    }
+
+    private void Do(Action action)
+    {
+        try
+        {
+            action();
+            Show(T("terminal.saved"), false);
+        }
+        catch (IncludisException ex)
+        {
+            Show(ex.Message, true);
+        }
+
+        Refresh(keepMessage: true);
+    }
+
+    private void Show(string? text, bool isError)
+    {
+        message = text;
+        messageIsError = isError;
+    }
+}

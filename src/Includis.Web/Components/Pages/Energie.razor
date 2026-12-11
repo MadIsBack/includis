@@ -1,0 +1,89 @@
+@page "/energie"
+@attribute [Authorize(Policy = Activities.ReportsView)]
+@rendermode InteractiveServer
+@inject IncludisData Data
+@inject EnergyService Energy
+@inject GroupService Groups
+@inject TimeProvider Time
+
+<PageTitle>Energie – INCLUDIS 10.1</PageTitle>
+
+<PageHeader Title="Energie" Description="Verbrauch aus Zählerständen. „Im Stillstand“ ist Verbrauch, während die Maschine nicht läuft, und zeigt Einsparpotenzial." />
+
+<div class="toolbar">
+    <div class="field">
+        <label class="form-label">Maschine oder Gruppe</label>
+        <MachineSelect @bind-Value="selection" />
+    </div>
+    <div class="field"><label class="form-label">Tage</label><input class="form-control" type="number" min="1" max="366" @bind="days" /></div>
+    <div class="field">
+        <label class="form-label">Aufteilung</label>
+        <select class="form-select" @bind="granularity">
+            <option value="@Granularity.Day">Tag</option>
+            <option value="@Granularity.Week">Woche</option>
+            <option value="@Granularity.Month">Monat</option>
+        </select>
+    </div>
+    <div class="field"><button class="btn btn-primary" @onclick="Calculate">Auswerten</button></div>
+</div>
+
+@if (total is not null)
+{
+    <div class="kpis">
+        <div class="kpi primary"><div class="label">Verbrauch gesamt</div><div class="value">@Fmt.Dec(total.TotalKwh, "N0")<small> kWh</small></div></div>
+        <div class="kpi"><div class="label">In Produktion</div><div class="value">@Fmt.Dec(total.ProductiveKwh, "N0")<small> kWh</small></div></div>
+        <div class="kpi"><div class="label">Im Stillstand</div><div class="value">@Fmt.Dec(total.StandbyKwh, "N0")<small> kWh</small></div><div class="delta">@Fmt.Percent(total.TotalKwh > 0 ? total.StandbyKwh / total.TotalKwh : null) des Verbrauchs</div></div>
+        <div class="kpi"><div class="label">Je Gutteil</div><div class="value">@(total.KwhPerGoodPart is { } tk ? Fmt.Dec(tk * 1000, "N1") : "–")<small> Wh</small></div></div>
+    </div>
+
+    <section class="surface p-0"><div class="table-wrap">
+    <table class="table table-sm">
+        <thead><tr><th>Zeitraum</th><th class="text-end">Gesamt kWh</th><th class="text-end">Produktion kWh</th><th class="text-end">Stillstand kWh</th><th class="text-end">Gutteile</th><th class="text-end">Wh je Gutteil</th><th style="width: 25%"><span class="legend"><span><i style="background: var(--brand)"></i>Produktion</span><span><i style="background: #e9a700"></i>Stillstand</span></span></th></tr></thead>
+        <tbody>
+            @foreach (var r in rows)
+            {
+                var max = Math.Max(0.001, rows.Max(x => x.Result.TotalKwh));
+                <tr>
+                    <td>@r.Label</td>
+                    <td class="text-end">@Fmt.Dec(r.Result.TotalKwh, "N1")</td>
+                    <td class="text-end">@Fmt.Dec(r.Result.ProductiveKwh, "N1")</td>
+                    <td class="text-end">@Fmt.Dec(r.Result.StandbyKwh, "N1")</td>
+                    <td class="text-end">@Fmt.Number(r.Result.Good)</td>
+                    <td class="text-end">@(r.Result.KwhPerGoodPart is { } rk ? Fmt.Dec((rk * 1000), "N1") : "–")</td>
+                    <td>
+                        <div class="d-flex" style="height: 10px">
+                            <div style="background: var(--brand); width: @((int)(r.Result.ProductiveKwh / max * 100))%"></div>
+                            <div style="background: #e9a700; width: @((int)(r.Result.StandbyKwh / max * 100))%"></div>
+                        </div>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    </div></section>
+}
+
+@code {
+    private string selection = "*";
+    private int days = 7;
+    private Granularity granularity = Granularity.Day;
+    private IReadOnlyList<EnergyRow> rows = [];
+    private EnergyResult? total;
+
+    protected override void OnInitialized() => Calculate();
+
+    private void Calculate()
+    {
+        var machines = MachineSelect.Resolve(selection, Data, Groups);
+        if (machines.Count == 0)
+        {
+            rows = [];
+            total = null;
+            return;
+        }
+
+        var now = Time.GetUtcNow();
+        rows = Energy.ByPeriod([.. machines.Select(m => m.Id)], new TimeInterval(now.AddDays(-Math.Clamp(days, 1, 366)), now), granularity);
+        total = Energy.Combine(rows.Select(r => r.Result));
+    }
+}
