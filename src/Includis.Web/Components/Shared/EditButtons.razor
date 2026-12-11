@@ -1,0 +1,11 @@
+@* Speichern/Abbrechen unter einer aufgeklappten Bearbeitungszeile. *@
+<div class="d-flex gap-2 mt-3">
+    <button class="btn btn-success" @onclick="OnSave">Speichern</button>
+    <button class="btn btn-link" @onclick="OnCancel">Abbrechen</button>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnSave { get; set; }
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+}
