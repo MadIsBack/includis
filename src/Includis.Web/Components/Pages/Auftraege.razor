@@ -57,6 +57,13 @@
             <div class="col-md-2"><label class="form-label">Soll-Takt [s]</label><input class="form-control" placeholder="aus Fertigungsdaten" @bind="editCycle" /></div>
             <div class="col-md-2"><label class="form-label">Multiplikator</label><input class="form-control" type="number" min="0" title="0 = aus Fertigungsdaten" @bind="editMultiplier" /></div>
             <div class="col-md-3"><label class="form-label">Termin</label><input class="form-control" type="date" @bind="editDue" /></div>
+            <div class="col-md-3"><label class="form-label">Fertigungsverbund</label>
+                <input class="form-control" list="verbuende" placeholder="leer = läuft allein" title="Aufträge mit gleichem Verbund laufen an derselben Maschine zusammen (z. B. linkes und rechtes Teil)" @bind="editGroup" />
+                <datalist id="verbuende">@foreach (var g in Data.Orders.All().Where(o => o.MachineId == editMachine && o.Status != OrderStatus.Finished && !string.IsNullOrEmpty(o.RunGroup)).GroupBy(o => o.RunGroup!)) { <option value="@g.Key">@string.Join(", ", g.Select(o => o.Number))</option> }</datalist></div>
+            <div class="col-md-4"><label class="form-label">Weitere Werkzeuge</label>
+                <select class="form-select" multiple size="3" @onchange="ExtraToolsChanged">
+                    @foreach (var t in Data.Tools.All().Where(t => t.Id != editTool).OrderBy(t => t.Number)) { <option value="@t.Id" selected="@editExtraTools.Contains(t.Id)">@t.Number · @t.Name (×@t.Multiplier)</option> }
+                </select></div>
             <div class="col-md-3 d-flex align-items-end gap-2">
                 <button class="btn btn-success" @onclick="Save">Speichern</button>
                 <button class="btn btn-link" @onclick="() => editing = null">Abbrechen</button>
@@ -74,7 +81,7 @@
 <section class="surface p-0"><div class="table-wrap">
 <table class="table table-sm">
     <thead>
-        <tr><th>Auftrag</th><th>AG</th><th>Artikel</th><th>Maschine</th><th>Status</th><th class="text-end">Soll</th><th class="text-end">Takt [s]</th><th>Termin</th><th>Quelle</th><th></th></tr>
+        <tr><th>Auftrag</th><th>AG</th><th>Artikel</th><th>Maschine</th><th>Verbund</th><th>Status</th><th class="text-end">Soll</th><th class="text-end">Takt [s]</th><th>Termin</th><th>Quelle</th><th></th></tr>
     </thead>
     <tbody>
         @foreach (var o in Visible)
@@ -84,6 +91,7 @@
                 <td>@o.Operation</td>
                 <td>@Data.Articles.Get(o.ArticleId)?.Number</td>
                 <td>@Data.Machines.Get(o.MachineId)?.Number</td>
+                <td>@o.RunGroup</td>
                 <td>@(o.Status.Text())</td>
                 <td class="text-end">@Fmt.Number(o.TargetQuantity)</td>
                 <td class="text-end">@Fmt.Dec(o.TargetCycle.TotalSeconds, "0.##")</td>
@@ -100,7 +108,7 @@
             @if (detail?.Order.Id == o.Id)
             {
                 <tr class="table-light">
-                    <td colspan="10">
+                    <td colspan="11">
                         <div class="d-flex flex-wrap gap-4 small">
                             <span>Produziert <strong>@Fmt.Number(detail.Quantities.Produced)</strong></span>
                             <span>Gut <strong>@Fmt.Number(detail.Quantities.Good)</strong></span>
@@ -144,6 +152,11 @@
     private string editCycle = "10";
     private int editMultiplier = 1;
     private DateTime? editDue;
+    private string? editGroup;
+    private List<Guid> editExtraTools = [];
+
+    private void ExtraToolsChanged(ChangeEventArgs e) =>
+        editExtraTools = e.Value is string[] values ? [.. values.Select(Guid.Parse)] : [];
 
     private IEnumerable<ProductionOrder> Visible => Data.Orders.All()
         .Where(o => filter switch
@@ -171,6 +184,8 @@
         editCycle = string.Empty;
         editMultiplier = 0;
         editDue = null;
+        editGroup = null;
+        editExtraTools = [];
         return new ProductionOrder(Guid.NewGuid(), Guid.Empty, string.Empty, Guid.Empty, Guid.Empty, 0, TimeSpan.Zero, 1);
     }
 
@@ -186,6 +201,8 @@
         editCycle = o.TargetCycle.TotalSeconds.ToString("0.##");
         editMultiplier = o.Multiplier;
         editDue = o.DueDate?.LocalDateTime;
+        editGroup = o.RunGroup;
+        editExtraTools = [.. o.ExtraToolIds];
     }
 
     private void Save()
@@ -211,6 +228,8 @@
                 TargetCycle = string.IsNullOrWhiteSpace(editCycle) ? TimeSpan.Zero : TimeSpan.FromSeconds(Fmt.ParseDouble(editCycle)),
                 Multiplier = editMultiplier,
                 DueDate = editDue is { } d ? new DateTimeOffset(d) : null,
+                RunGroup = string.IsNullOrWhiteSpace(editGroup) ? null : editGroup.Trim(),
+                ExtraToolIds = [.. editExtraTools.Where(t => t != editTool)],
             }, Specs);
             editing = null;
             Show("Auftrag gespeichert.", false);

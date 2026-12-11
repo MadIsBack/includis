@@ -134,8 +134,33 @@ public sealed record DowntimeReason(Guid Id, string Code, string Name, DowntimeS
     /// <summary>Grund für den Auftragsstatus „Rüsten“: Rüstzeit wird automatisch mit diesem Grund gebucht.</summary>
     public bool IsSetup { get; init; }
 
+    /// <summary>
+    /// Betriebsart, für die der Grund gilt (Rüsten Farbwechsel, Rüsten Werkzeugwechsel, Abrüsten, Optimieren, Mustern).
+    /// Stillstände in dieser Betriebsart werden automatisch mit dem gewählten Grund gebucht.
+    /// </summary>
+    public MachinePhase? Phase { get; init; }
+
+    /// <summary>Betriebsart des Grundes; ältere Rüstgründe (<see cref="IsSetup"/>) zählen als Rüsten.</summary>
+    public MachinePhase? EffectivePhase => Phase ?? (IsSetup ? MachinePhase.Setup : null);
+
     /// <summary>Gruppe für Auswertungen und Auswahl am Terminal, z. B. „Technik“, „Organisation“.</summary>
     public string? Category { get; init; }
+}
+
+/// <summary>Betriebsarten neben der normalen Produktion; Teile und Zeiten werden je Betriebsart getrennt ausgewertet.</summary>
+public enum MachinePhase
+{
+    /// <summary>Rüsten vor oder zwischen Aufträgen (Grund wählbar, z. B. Farbwechsel, Werkzeugwechsel).</summary>
+    Setup,
+
+    /// <summary>Abrüsten eines fertig produzierten Auftrags.</summary>
+    Teardown,
+
+    /// <summary>Optimieren der Maschine während der Fertigung.</summary>
+    Optimization,
+
+    /// <summary>Mustern: Teile werden bemustert, mit oder ohne Auftrag.</summary>
+    Sampling,
 }
 
 /// <summary>Ausschussgrund.</summary>

@@ -40,22 +40,24 @@ INCLUDIS speichert in SQL Server / Azure SQL (Standard) oder PostgreSQL. Ohne An
 
 `Provider`: `SqlServer`, `PostgreSql` oder `Files`. Beim Start bringt INCLUDIS die Datenbank über Migrationen auf den Stand des Programms (Projekte `Includis.Data.SqlServer` und `Includis.Data.PostgreSql`). Jede Tabelle hat echte Spalten mit Fremdschlüsseln; Zuordnungen (Maschine in Gruppe, Grund für Maschine, Rolle mit Tätigkeiten, Chargen eines Materialstands, Schüsse eines Gebindes) stehen in eigenen Zuordnungstabellen.
 
-**Rüstzustand:** `MachineSetup` hält je Maschine von–bis, welche Werkzeuge montiert sind (`SetupTool`) und was je Hub für welchen Auftrag herausfällt (`SetupOutput`: Auftrag, Werkzeug, aktive Kavitäten). Jede Änderung beendet den Zustand und beginnt einen neuen: Kavität defekt (8 → 7), Werkzeug dazu (WZ1 + WZ2 für einen Artikel), paralleler Auftrag (ein Werkzeug mit linkem und rechtem Teil, oder mehrere Werkzeuge für verschiedene Aufträge), Auftrag fertig. Regeln: aktive Kavitäten ≤ physikalisch mögliche (`Tool.MaxMultiplier` bzw. `ToolCavity` je Artikel); ein Werkzeug läuft gleichzeitig nur auf so vielen Maschinen, wie `Tool.MaxParallelUse` erlaubt (Standard 1). Am Terminal: „Parallel dazu“ bei den nächsten Aufträgen, Kavitäten mit −/+ ändern, „Werkzeug dazu“. API: `GET/PUT /api/machines/{nummer}/setup`, `GET /api/machines/{nummer}/setups?from=&to=`, `parallel: true` beim Statuswechsel.
+**Rüstzustand:** `MachineSetup` hält je Maschine von–bis, welche Werkzeuge montiert sind (`SetupTool`) und was je Hub für welchen Auftrag herausfällt (`SetupOutput`: Auftrag, Werkzeug, aktive Kavitäten). Jede Änderung beendet den Zustand und beginnt einen neuen. Was zusammen läuft, entscheidet die Planung: Aufträge mit gleichem **Fertigungsverbund** (`ProductionOrder.RunGroup`, Feld „Fertigungsverbund“ in der Auftragsverwaltung, CSV-Spalte `Verbund`) laufen an derselben Maschine aus einem Rüstzustand; Rüsten, Starten und Unterbrechen gelten für alle. Mehrere Werkzeuge für einen Auftrag stehen in „Weitere Werkzeuge“ (`ExtraToolIds`). Am Terminal wählt der Werker nur, auf welchen Auftrag er bucht. Regeln: aktive Kavitäten ≤ physikalisch mögliche (`Tool.MaxMultiplier` bzw. `ToolCavity` je Artikel); ein Werkzeug läuft gleichzeitig nur auf so vielen Maschinen, wie `Tool.MaxParallelUse` erlaubt (Standard 1). Kavitäten ändern am Terminal über den Knopf „Kavitäten“. API: `GET/PUT /api/machines/{nummer}/setup`, `GET /api/machines/{nummer}/setups?from=&to=`.
+
+**Betriebsarten:** Rüsten mit wählbarem Grund (Gründe mit Betriebsart „Rüsten“, z. B. Rüsten Farbwechsel, Rüsten Werkzeugwechsel), Abrüsten nach dem Produzieren (Status `Teardown`, danach „Beenden“), Optimieren während der Fertigung und Mustern mit oder ohne Auftrag (`MachineMode`). Stillstände in einer Betriebsart werden automatisch mit deren Grund gebucht. Optimierteile zählen zum Auftrag und werden zusätzlich ausgewiesen; Musterteile zählen nie als Produktion. Ob Musterzeit negativ in die OEE eingeht, stellt der Kunde unter Einstellungen ein (`SamplingInOee`; aus = Musterzeit aus Plankapazität und Laufzeit herausgerechnet). API: `GET/POST/DELETE /api/machines/{nummer}/mode`.
 
 **Rohdaten (Ebene 1):** `Shot` (ein Schuss/Takt mit Arbeitsplatz, laufender Nummer, Zeit, Taktzeit, Hüben, Rüstzustand, Materialstand), `ProcessValue` (Prozesswerte, beim Schuss mit dessen Kennung), `MachineState` (läuft/steht) und `EnergyReading` (Zählerstände). Jedes montierte Werkzeug zählt jeden Hub für seine Standmenge.
 
-**Verdichtung (Ebene 2):** `ProductionSummary` je Arbeitsplatz, Auftrag, Rüstzustand, Auftragsstatus und Viertelstunde: Hübe, Teile (Hübe × Kavitäten des Auftrags), Kavitäten, Taktzeit Mittel/Min/Max. Wird beim Eintreffen der Signale gebildet und nach nachträglichen Auftragsereignissen oder Rüständerungen neu gerechnet. Auswertungen lesen hier statt in den Schüssen.
+**Verdichtung (Ebene 2):** `ProductionSummary` je Arbeitsplatz, Auftrag, Rüstzustand und Art (`Production`, `Setup`, `Interrupted`, `Teardown`, `Optimization`, `Sampling`, `NoOrder`) mit `PeriodStart`/`PeriodEnd`: Hübe, Teile (Hübe × Kavitäten des Auftrags), Kavitäten, Taktzeit Mittel/Min/Max. Ein Abschnitt endet an jeder Viertelstunde, jedem Auftragsereignis, Rüst- oder Betriebsartwechsel und an jeder Schichtgrenze des Kalenders, auch wenn die Schichten nicht im Viertelstundenraster liegen. Kein Abschnitt reicht also über einen Auftragswechsel oder eine Schichtgrenze. Gebildet beim Eintreffen der Signale, neu gerechnet nach nachträglichen Ereignissen.
 
-Teile je Auftrag in einem Zeitraum per SQL (nur Produktion, ohne Anfahrteile beim Rüsten):
+Teile je Auftrag in einer Schicht per SQL:
 
 ```sql
-SELECT o.Number, p.MachineId, SUM(p.Parts) AS Produziert, SUM(p.Strokes) AS Huebe
+SELECT o.Number, p.MachineId, p.Kind, SUM(p.Parts) AS Teile, SUM(p.Strokes) AS Huebe
 FROM ProductionSummary p JOIN ProductionOrder o ON o.Id = p.OrderId
-WHERE p.BucketStart >= @von AND p.BucketStart < @bis AND p.Status = 'Production'
-GROUP BY o.Number, p.MachineId;
+WHERE p.PeriodStart >= @schichtbeginn AND p.PeriodEnd <= @schichtende
+GROUP BY o.Number, p.MachineId, p.Kind;
 ```
 
-Die Viertelstunden liegen auf den Schichtgrenzen; `@von`/`@bis` sind Schichtbeginn und -ende.
+Produziert = Arten `Production` + `Optimization`; `Setup` = Anfahrteile, `Sampling` = Musterteile.
 
 Neue Migration nach einer Änderung am Datenmodell (für beide Datenbanken):
 

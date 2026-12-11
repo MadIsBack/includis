@@ -97,7 +97,7 @@
         <p class="text-muted small">„Geplant“ rechnet den Stillstand aus der Soll-Laufzeit heraus; „ungeplant“ senkt die Verfügbarkeit – diese Einstellung gilt für alle Maschinen. „Gilt für“ legt fest, an welchen Maschinen oder Gruppen der Grund zur Auswahl steht.</p>
         <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle">
-            <thead><tr><th>Kürzel</th><th>Name</th><th>Kategorie</th><th>Geplant</th><th>Auftragsmangel</th><th>Rüsten</th><th>Standard ungebucht</th><th>Gilt für</th><th></th></tr></thead>
+            <thead><tr><th>Kürzel</th><th>Name</th><th>Kategorie</th><th>Geplant</th><th>Auftragsmangel</th><th title="Stillstände in dieser Betriebsart werden automatisch mit dem Grund gebucht">Betriebsart</th><th>Standard ungebucht</th><th>Gilt für</th><th></th></tr></thead>
             <tbody>
                 @foreach (var r in reasons)
                 {
@@ -107,7 +107,13 @@
                         <td><input class="form-control form-control-sm" @bind="r.Category" /></td>
                         <td><input class="form-check-input" type="checkbox" @bind="r.Planned" /></td>
                         <td><input class="form-check-input" type="checkbox" @bind="r.OrderShortage" /></td>
-                        <td><input class="form-check-input" type="checkbox" @bind="r.Setup" /></td>
+                        <td><select class="form-select form-select-sm" @bind="r.Phase">
+                            <option value="">–</option>
+                            <option value="@nameof(MachinePhase.Setup)">Rüsten</option>
+                            <option value="@nameof(MachinePhase.Teardown)">Abrüsten</option>
+                            <option value="@nameof(MachinePhase.Optimization)">Optimieren</option>
+                            <option value="@nameof(MachinePhase.Sampling)">Mustern</option>
+                        </select></td>
                         <td><input class="form-check-input" type="checkbox" @bind="r.UnbookedDefault" /></td>
                         <td><ScopeEditor MachineIds="r.MachineIds" GroupIds="r.GroupIds" /></td>
                         <td><button class="btn btn-sm btn-success" @onclick="() => SaveReason(r)">Speichern</button></td>
@@ -169,7 +175,7 @@
     private sealed class MachineRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public WorkplaceKind Kind { get; set; } public Guid PlantId { get; set; } public int ShortStopSeconds { get; set; } = 60; public double TolMinus { get; set; } = 10; public double TolPlus { get; set; } = 10; public string? Source { get; set; } public Guid? CalendarId; }
     private sealed class ToolRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public int Multiplier { get; set; } = 1; public int? Max { get; set; } public int Parallel { get; set; } = 1; public long? Life { get; set; } public double WarnPercent { get; set; } = 90; public long Strokes; public Guid PlantId; }
     private sealed class ArticleRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public string? Cycle { get; set; } public Guid PlantId; }
-    private sealed class ReasonRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Category { get; set; } public bool Planned { get; set; } public bool OrderShortage { get; set; } public bool Setup { get; set; } public bool UnbookedDefault { get; set; } public List<Guid> MachineIds = []; public List<Guid> GroupIds = []; }
+    private sealed class ReasonRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Category { get; set; } public bool Planned { get; set; } public bool OrderShortage { get; set; } public string Phase { get; set; } = ""; public bool UnbookedDefault { get; set; } public List<Guid> MachineIds = []; public List<Guid> GroupIds = []; }
     private sealed class ScrapRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public List<Guid> MachineIds = []; public List<Guid> GroupIds = []; }
     private sealed class PlantRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string TimeZone { get; set; } = "Europe/Berlin"; }
 
@@ -199,7 +205,7 @@
         })];
         reasons = [.. Data.DowntimeReasons.All().OrderBy(r => r.Category).ThenBy(r => r.Name).Select(r => new ReasonRow
         {
-            Id = r.Id, Code = r.Code, Name = r.Name, Category = r.Category, Planned = r.Status == DowntimeStatus.Planned, OrderShortage = r.IsOrderShortage, Setup = r.IsSetup, UnbookedDefault = r.IsUnbookedDefault, MachineIds = [.. r.MachineIds], GroupIds = [.. r.GroupIds],
+            Id = r.Id, Code = r.Code, Name = r.Name, Category = r.Category, Planned = r.Status == DowntimeStatus.Planned, OrderShortage = r.IsOrderShortage, Phase = r.EffectivePhase?.ToString() ?? "", UnbookedDefault = r.IsUnbookedDefault, MachineIds = [.. r.MachineIds], GroupIds = [.. r.GroupIds],
         })];
         scrapReasons = [.. Data.ScrapReasons.All().OrderBy(r => r.Name).Select(r => new ScrapRow { Id = r.Id, Code = r.Code, Name = r.Name, MachineIds = [.. r.MachineIds], GroupIds = [.. r.GroupIds] })];
         plants = [.. Data.Plants.All().Select(p => new PlantRow { Id = p.Id, Code = p.Code, Name = p.Name, TimeZone = p.TimeZoneId })];
@@ -274,7 +280,7 @@
 
         Data.DowntimeReasons.Save(new DowntimeReason(r.Id, r.Code, r.Name, r.Planned ? DowntimeStatus.Planned : DowntimeStatus.Unplanned)
         {
-            Category = r.Category, IsOrderShortage = r.OrderShortage, IsSetup = r.Setup, IsUnbookedDefault = r.UnbookedDefault,
+            Category = r.Category, IsOrderShortage = r.OrderShortage, Phase = Enum.TryParse<MachinePhase>(r.Phase, out var ph) ? ph : null, IsUnbookedDefault = r.UnbookedDefault,
             MachineIds = [.. r.MachineIds], GroupIds = [.. r.GroupIds],
         });
         Show("Gespeichert. Kennzahlen werden mit der neuen Einstellung berechnet, auch rückwirkend.");

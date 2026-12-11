@@ -87,6 +87,22 @@ public static class Seed
             data.DowntimeReasons.Save(new DowntimeReason(Guid.NewGuid(), "AM", "Auftragsmangel", DowntimeStatus.Unplanned) { IsOrderShortage = true, Category = "Organisation" });
         }
 
+        // Gründe für die Betriebsarten (auch in bestehenden Installationen ergänzt).
+        var existingCodes = data.DowntimeReasons.All().Select(r => r.Code).ToHashSet();
+        void Phase(string code, string name, DowntimeStatus status, MachinePhase phase)
+        {
+            if (!existingCodes.Contains(code))
+            {
+                data.DowntimeReasons.Save(new DowntimeReason(Guid.NewGuid(), code, name, status) { Category = "Betriebsart", Phase = phase });
+            }
+        }
+
+        Phase("RFW", "Rüsten Farbwechsel", DowntimeStatus.Planned, MachinePhase.Setup);
+        Phase("RWW", "Rüsten Werkzeugwechsel", DowntimeStatus.Planned, MachinePhase.Setup);
+        Phase("ABR", "Abrüsten", DowntimeStatus.Planned, MachinePhase.Teardown);
+        Phase("OPT", "Optimieren", DowntimeStatus.Unplanned, MachinePhase.Optimization);
+        Phase("MUS", "Mustern", DowntimeStatus.Planned, MachinePhase.Sampling);
+
         if (data.ScrapReasons.All().Count == 0)
         {
             data.ScrapReasons.Save(new ScrapReason(Guid.NewGuid(), "MASS", "Maßabweichung"));

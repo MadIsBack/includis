@@ -6,9 +6,14 @@ namespace Includis.Application.Tests;
 /// <summary>Rüstzustände: Kavitäten ändern sich im Auftrag, parallele Aufträge, Werkzeugverbund, Werkzeug-Sperre.</summary>
 public class SetupTests
 {
-    private static ProductionOrder NewOrder(Fixture f, string number, Article article, int multiplier, Guid? toolId)
+    private static ProductionOrder NewOrder(Fixture f, string number, Article article, int multiplier, Guid? toolId, string? group = null, IReadOnlyList<Guid>? extraTools = null)
     {
-        var o = new ProductionOrder(Guid.NewGuid(), f.Machine.PlantId, number, article.Id, f.Machine.Id, 10_000, TimeSpan.FromSeconds(12), multiplier) { ToolId = toolId };
+        var o = new ProductionOrder(Guid.NewGuid(), f.Machine.PlantId, number, article.Id, f.Machine.Id, 10_000, TimeSpan.FromSeconds(12), multiplier)
+        {
+            ToolId = toolId,
+            RunGroup = group,
+            ExtraToolIds = extraTools ?? [],
+        };
         f.Data.Orders.Save(o);
         return o;
     }
@@ -66,12 +71,14 @@ public class SetupTests
         var right = new Article(Guid.NewGuid(), f.Machine.PlantId, "A1-R", "rechts", TimeSpan.FromSeconds(12));
         f.Data.Articles.Save(right);
         var tool = NewTool(f, "WZ-LR", 8, cavities: [new ToolCavity(f.Article.Id, 4, 4), new ToolCavity(right.Id, 4, 4)]);
-        var left = NewOrder(f, "FA-L", f.Article, 4, tool.Id);
-        var rightOrder = NewOrder(f, "FA-R", right, 4, tool.Id);
+        var left = NewOrder(f, "FA-L", f.Article, 4, tool.Id, "VB-LR");
+        var rightOrder = NewOrder(f, "FA-R", right, 4, tool.Id, "VB-LR");
+        var stranger = NewOrder(f, "FA-X", f.Article, 4, tool.Id);
 
+        // Der Verbund kommt aus der Planung: ein Start startet beide, ein fremder Auftrag kommt nicht dazu.
         f.Orders.Transition(left.Id, OrderStatus.Production, null);
-        Assert.Throws<IncludisException>(() => f.Orders.Transition(rightOrder.Id, OrderStatus.Production, null));
-        f.Orders.Transition(rightOrder.Id, OrderStatus.Production, null, parallel: true);
+        Assert.Equal(OrderStatus.Production, f.Orders.WorkplaceStatus(rightOrder.Id, f.Machine.Id));
+        Assert.Throws<IncludisException>(() => f.Orders.Transition(stranger.Id, OrderStatus.Production, null));
         f.Run(f.At(6), f.At(7)); // 300 Hübe
         f.Time.Now = f.At(7);
 
@@ -92,11 +99,12 @@ public class SetupTests
         var f = new Fixture();
         var other = new Article(Guid.NewGuid(), f.Machine.PlantId, "B1", "Deckel", TimeSpan.FromSeconds(12));
         f.Data.Articles.Save(other);
+        f.Data.Orders.Save(f.Order with { RunGroup = "VB-1" });
         f.Orders.Transition(f.Order.Id, OrderStatus.Production, null);
         f.Data.Setups.DeleteWhere(s => true); // wie nach der Übernahme aus Altdaten
-        var b = NewOrder(f, "FA-B", other, 2, f.Tool.Id);
+        var b = NewOrder(f, "FA-B", other, 2, f.Tool.Id, "VB-1");
 
-        f.Orders.Transition(b.Id, OrderStatus.Production, null, parallel: true);
+        f.Orders.Transition(b.Id, OrderStatus.Production, null);
 
         var setup = f.Orders.Setups.Current(f.Machine.Id)!;
         Assert.Equal(new[] { f.Order.Id, b.Id }.Order(), setup.Outputs.Select(o => o.OrderId).Order());
@@ -108,9 +116,8 @@ public class SetupTests
         var f = new Fixture();
         var wz1 = NewTool(f, "WZ1", 4);
         var wz2 = NewTool(f, "WZ2", 4);
-        var order = NewOrder(f, "FA-V", f.Article, 4, wz1.Id);
+        var order = NewOrder(f, "FA-V", f.Article, 8, wz1.Id, extraTools: [wz2.Id]);
         f.Orders.Transition(order.Id, OrderStatus.Production, null);
-        f.Orders.Setups.AddTool(f.Machine.Id, order.Id, wz2.Id, 4, null);
         f.Run(f.At(6), f.At(7));
         f.Time.Now = f.At(7);
 
@@ -127,10 +134,9 @@ public class SetupTests
         f.Data.Articles.Save(other);
         var wz1 = NewTool(f, "WZ1", 2);
         var wz2 = NewTool(f, "WZ2", 4);
-        var a = NewOrder(f, "FA-A", f.Article, 2, wz1.Id);
-        var b = NewOrder(f, "FA-B", other, 4, wz2.Id);
+        var a = NewOrder(f, "FA-A", f.Article, 2, wz1.Id, "VB-2");
+        var b = NewOrder(f, "FA-B", other, 4, wz2.Id, "VB-2");
         f.Orders.Transition(a.Id, OrderStatus.Production, null);
-        f.Orders.Transition(b.Id, OrderStatus.Production, null, parallel: true);
         f.Run(f.At(6), f.At(7));
         f.Time.Now = f.At(7);
 

@@ -343,6 +343,7 @@ public sealed class ReportService(
         OrderStatus.Setup => "Rüsten",
         OrderStatus.Production => "Produktion",
         OrderStatus.Interrupted => "unterbrochen",
+        OrderStatus.Teardown => "Abrüsten",
         _ => "beendet",
     };
 

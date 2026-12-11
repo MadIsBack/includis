@@ -28,6 +28,14 @@ public static class TestDatabase
         };
         var contexts = IncludisDatabase.Factory(provider, connection);
         IncludisDatabase.EnsureCreated(contexts);
-        return IncludisDatabase.Data(contexts, time);
+        var data = IncludisDatabase.Data(contexts, time);
+        Contexts.AddOrUpdate(data, contexts);
+        return data;
     }
+
+    /// <summary>Datenbankzugang zu einer Testablage (für Prüfungen direkt in den Tabellen); <c>null</c> im Arbeitsspeicher.</summary>
+    public static Microsoft.EntityFrameworkCore.IDbContextFactory<IncludisDbContext>? ContextsOf(IncludisData data) =>
+        Contexts.TryGetValue(data, out var c) ? c : null;
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IncludisData, Microsoft.EntityFrameworkCore.IDbContextFactory<IncludisDbContext>> Contexts = new();
 }

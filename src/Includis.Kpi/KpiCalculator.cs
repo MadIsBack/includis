@@ -48,7 +48,20 @@ public sealed record MachineKpiResult(
     double? Quality,
     double? Oee,
     double? Utilization,
-    double? ScrapRate);
+    double? ScrapRate)
+{
+    /// <summary>Zeit in der Betriebsart Optimieren (läuft und steht).</summary>
+    public TimeSpan OptimizationTime { get; init; }
+
+    /// <summary>Davon beim Optimieren produzierte Teile (zählen zum Auftrag, hier separat ausgewiesen).</summary>
+    public long OptimizationParts { get; init; }
+
+    /// <summary>Zeit in der Betriebsart Mustern.</summary>
+    public TimeSpan SamplingTime { get; init; }
+
+    /// <summary>Musterteile; zählen nicht als Produktion.</summary>
+    public long SamplingParts { get; init; }
+}
 
 /// <summary>
 /// Berechnet die Kennzahlen nach INCLUDIS-Definition:

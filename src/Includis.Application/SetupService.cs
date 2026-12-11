@@ -79,34 +79,39 @@ public sealed class SetupService(IncludisData data, TimeProvider time)
         return max >= 1 ? Math.Min(order.Multiplier, max) : order.Multiplier;
     }
 
-    /// <summary>Auftrag in den Rüstzustand aufnehmen (neuer Zustand, oder parallel zu den laufenden Aufträgen).</summary>
-    public MachineSetup AddOrder(Guid machineId, ProductionOrder order, bool parallel, Guid? userId, IReadOnlyList<ProductionOrder>? alongside = null)
+    /// <summary>Ausgänge eines Auftrags: je Werkzeug die Kavitäten (ein Werkzeug: Auftragsmultiplikator, sonst je Werkzeug für den Artikel).</summary>
+    public IReadOnlyList<SetupOutput> OutputsFor(ProductionOrder order)
     {
-        var current = Current(machineId);
-        if (parallel && current is null && alongside is { Count: > 0 })
+        var tools = order.AllToolIds.Select(data.Tools.Get).OfType<Tool>().ToList();
+        if (tools.Count <= 1)
         {
-            // Laufende Aufträge ohne Rüstzustand (z. B. aus der Übernahme) kommen mit in den neuen Zustand.
-            current = new MachineSetup(Guid.Empty, machineId, time.GetUtcNow())
-            {
-                ToolIds = [.. alongside.Select(o => o.ToolId).OfType<Guid>().Distinct()],
-                Outputs = [.. alongside.Select(o => new SetupOutput(o.Id, o.ToolId, DefaultCavities(o, o.ToolId is { } t ? data.Tools.Get(t) : null)))],
-            };
+            return [new SetupOutput(order.Id, tools.FirstOrDefault()?.Id, DefaultCavities(order, tools.FirstOrDefault()))];
         }
 
-        if (current?.Outputs.Any(o => o.OrderId == order.Id) == true)
+        return [.. tools.Select(t => new SetupOutput(order.Id, t.Id, Math.Max(1, t.ActiveFor(order.ArticleId))))];
+    }
+
+    /// <summary>
+    /// Rüstzustand für diese Aufträge (ein Auftrag oder ein Fertigungsverbund aus der Planung). Aufträge, die schon
+    /// laufen, behalten ihre eingestellten Kavitäten.
+    /// </summary>
+    public MachineSetup Mount(Guid machineId, IReadOnlyList<ProductionOrder> orders, Guid? userId)
+    {
+        var current = Current(machineId);
+        if (current is not null && orders.All(o => current.Outputs.Any(x => x.OrderId == o.Id)) && current.Outputs.All(x => orders.Any(o => o.Id == x.OrderId)))
         {
             return current;
         }
 
-        var tool = order.ToolId is { } tid ? data.Tools.Get(tid) : null;
-        var output = new SetupOutput(order.Id, tool?.Id, DefaultCavities(order, tool));
-        if (parallel && current is not null)
+        var outputs = new List<SetupOutput>();
+        foreach (var order in orders)
         {
-            var tools = tool is null || current.ToolIds.Contains(tool.Id) ? current.ToolIds : [.. current.ToolIds, tool.Id];
-            return Configure(machineId, tools, [.. current.Outputs, output], userId);
+            var kept = current?.Outputs.Where(x => x.OrderId == order.Id).ToList() ?? [];
+            outputs.AddRange(kept.Count > 0 ? kept : OutputsFor(order));
         }
 
-        return Configure(machineId, tool is null ? [] : [tool.Id], [output], userId);
+        var tools = outputs.Select(o => o.ToolId).OfType<Guid>().Distinct().ToList();
+        return Configure(machineId, tools, outputs, userId);
     }
 
     /// <summary>Auftrag aus dem Rüstzustand nehmen (beendet bzw. abgemeldet). Werkzeuge ohne Auftrag bleiben montiert, bis abgerüstet wird.</summary>

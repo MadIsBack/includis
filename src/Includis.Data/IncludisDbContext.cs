@@ -186,6 +186,10 @@ public sealed class IncludisDbContext(DbContextOptions<IncludisDbContext> option
         Fk<LotFilling, MaterialLot>(nameof(LotFilling.LotId));
         Fk<LotFilling, FeedPoint>(nameof(LotFilling.FeedPointId));
         Fk<MaterialState, Machine>(nameof(MaterialState.MachineId));
+        Fk<MachineSetup, Machine>(nameof(MachineSetup.MachineId));
+        Fk<MachineMode, Machine>(nameof(MachineMode.MachineId));
+        Fk<MachineMode, ProductionOrder>(nameof(MachineMode.OrderId));
+        Fk<MachineMode, DowntimeReason>(nameof(MachineMode.ReasonId));
         Fk<Container, ProductionOrder>(nameof(Container.OrderId));
         Fk<Container, Article>(nameof(Container.ArticleId));
         Fk<KpiSlice, Machine>(nameof(KpiSlice.MachineId), cascade: true);
@@ -215,6 +219,7 @@ public sealed class IncludisDbContext(DbContextOptions<IncludisDbContext> option
         m.Entity<Container>().HasIndex(e => e.Number).IsUnique();
         m.Entity<LotFilling>().HasIndex(e => new { e.FeedPointId, e.Timestamp });
         m.Entity<MachineSetup>().HasIndex(e => new { e.MachineId, e.ValidFrom });
+        m.Entity<MachineMode>().HasIndex(e => new { e.MachineId, e.From });
     }
 
     /// <summary>Ebene 1: Rohdaten je Schuss, Zustand, Prozess- und Energiewerte.</summary>
@@ -232,8 +237,8 @@ public sealed class IncludisDbContext(DbContextOptions<IncludisDbContext> option
         var summary = m.Entity<ProductionSummaryRow>();
         summary.ToTable("ProductionSummary");
         summary.HasKey(x => x.Id);
-        summary.HasIndex(x => new { x.MachineId, x.BucketStart });
-        summary.HasIndex(x => new { x.OrderId, x.BucketStart });
+        summary.HasIndex(x => new { x.MachineId, x.PeriodStart });
+        summary.HasIndex(x => new { x.OrderId, x.PeriodStart });
         summary.HasOne<Machine>().WithMany().HasForeignKey(x => x.MachineId).OnDelete(DeleteBehavior.Restrict);
         summary.HasOne<ProductionOrder>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
         summary.HasOne<MachineSetup>().WithMany().HasForeignKey(x => x.SetupId).OnDelete(DeleteBehavior.Restrict);
@@ -323,6 +328,18 @@ public sealed class ShotRow
     public int Strokes { get; set; }
 }
 
+/// <summary>Art eines Verdichtungsabschnitts: Auftragsstatus bzw. Betriebsart.</summary>
+public enum SummaryKind
+{
+    Production,
+    Setup,
+    Interrupted,
+    Teardown,
+    Optimization,
+    Sampling,
+    NoOrder,
+}
+
 /// <summary>
 /// Ebene 2: verdichtete Produktion je Arbeitsplatz, Auftrag, Rüstzustand, Auftragsstatus und Viertelstunde. Auswertungen
 /// lesen hier statt in den einzelnen Schüssen.
@@ -333,14 +350,17 @@ public sealed class ProductionSummaryRow
 
     public Guid MachineId { get; set; }
 
-    public Guid OrderId { get; set; }
+    /// <summary>Auftrag; <c>null</c> beim Mustern ohne Auftrag und bei Hüben ohne Auftrag.</summary>
+    public Guid? OrderId { get; set; }
 
     public Guid? SetupId { get; set; }
 
-    public OrderStatus Status { get; set; }
+    public SummaryKind Kind { get; set; }
 
-    /// <summary>Beginn der Viertelstunde (UTC).</summary>
-    public DateTimeOffset BucketStart { get; set; }
+    /// <summary>Beginn des Abschnitts (UTC). Abschnitte enden an Viertelstunden, Auftrags-, Rüst- und Schichtwechseln.</summary>
+    public DateTimeOffset PeriodStart { get; set; }
+
+    public DateTimeOffset PeriodEnd { get; set; }
 
     public long Strokes { get; set; }
 

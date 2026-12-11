@@ -64,8 +64,16 @@
   "terminal.book": "Zaksięguj",
   "terminal.setupState": "Stan przezbrojenia",
   "terminal.cavities": "Gniazda",
-  "terminal.parallel": "Równolegle",
-  "terminal.addTool": "Dodaj narzędzie",
   "terminal.apply": "Zastosuj",
-  "terminal.activeOrders": "Aktywne zlecenia"
+  "terminal.activeOrders": "Aktywne zlecenia",
+  "action.teardown": "Demontaż",
+  "action.optimize": "Optymalizuj",
+  "action.optimizeEnd": "Zakończ optymalizację",
+  "action.sample": "Próbkowanie",
+  "action.sampleEnd": "Zakończ próbkowanie",
+  "status.Teardown": "Demontaż",
+  "terminal.setupReason": "Rodzaj przezbrojenia",
+  "terminal.modeOptimization": "Trwa optymalizacja",
+  "terminal.modeSampling": "Trwa próbkowanie",
+  "terminal.withoutOrder": "bez zlecenia"
 }

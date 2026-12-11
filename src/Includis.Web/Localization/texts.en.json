@@ -86,8 +86,16 @@
   "terminal.next": "Up next",
   "terminal.setupState": "Setup",
   "terminal.cavities": "Cavities",
-  "terminal.parallel": "Run in parallel",
-  "terminal.addTool": "Add tool",
   "terminal.apply": "Apply",
-  "terminal.activeOrders": "Active orders"
+  "terminal.activeOrders": "Active orders",
+  "action.teardown": "Tear down",
+  "action.optimize": "Optimize",
+  "action.optimizeEnd": "End optimizing",
+  "action.sample": "Sampling",
+  "action.sampleEnd": "End sampling",
+  "status.Teardown": "Teardown",
+  "terminal.setupReason": "Type of setup",
+  "terminal.modeOptimization": "Optimizing",
+  "terminal.modeSampling": "Sampling",
+  "terminal.withoutOrder": "without order"
 }

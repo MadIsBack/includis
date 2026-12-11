@@ -21,6 +21,7 @@ public static class Selections
         OrderStatus.Production => "Produktion",
         OrderStatus.Interrupted => "Unterbrochen",
         OrderStatus.Finished => "Beendet",
+        OrderStatus.Teardown => "Abrüsten",
         _ => status.ToString(),
     };
 }

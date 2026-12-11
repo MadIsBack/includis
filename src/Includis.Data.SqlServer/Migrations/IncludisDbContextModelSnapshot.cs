@@ -146,6 +146,14 @@ namespace Includis.Data.SqlServer.Migrations
                                 .HasColumnType("float")
                                 .HasColumnName("Oee");
 
+                            b1.Property<long>("OptimizationParts")
+                                .HasColumnType("bigint")
+                                .HasColumnName("OptimizationParts");
+
+                            b1.Property<double>("OptimizationTime")
+                                .HasColumnType("float")
+                                .HasColumnName("OptimizationTimeSec");
+
                             b1.Property<double>("OrderShortage")
                                 .HasColumnType("float")
                                 .HasColumnName("OrderShortageSec");
@@ -173,6 +181,14 @@ namespace Includis.Data.SqlServer.Migrations
                             b1.Property<double>("RunTimeOutsideCalendar")
                                 .HasColumnType("float")
                                 .HasColumnName("RunTimeOutsideCalendarSec");
+
+                            b1.Property<long>("SamplingParts")
+                                .HasColumnType("bigint")
+                                .HasColumnName("SamplingParts");
+
+                            b1.Property<double>("SamplingTime")
+                                .HasColumnType("float")
+                                .HasColumnName("SamplingTimeSec");
 
                             b1.Property<long>("Scrap")
                                 .HasColumnType("bigint")
@@ -237,6 +253,9 @@ namespace Includis.Data.SqlServer.Migrations
 
                     b.Property<double>("PlanningPerformance")
                         .HasColumnType("float");
+
+                    b.Property<bool>("SamplingInOee")
+                        .HasColumnType("bit");
 
                     b.Property<string>("ScrapMode")
                         .IsRequired()
@@ -421,6 +440,10 @@ namespace Includis.Data.SqlServer.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Phase")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -657,6 +680,51 @@ namespace Includis.Data.SqlServer.Migrations
                     b.HasIndex("PlantId");
 
                     b.ToTable("MachineGroup", (string)null);
+                });
+
+            modelBuilder.Entity("Includis.Core.Domain.MachineMode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("Cavities")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("From")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<Guid>("MachineId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ReasonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("To")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("ReasonId");
+
+                    b.HasIndex("MachineId", "From");
+
+                    b.ToTable("MachineMode", (string)null);
                 });
 
             modelBuilder.Entity("Includis.Core.Domain.MachineSetup", b =>
@@ -1126,6 +1194,9 @@ namespace Includis.Data.SqlServer.Migrations
 
                     b.Property<long?>("ReportedGood")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("RunGroup")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int?>("Sequence")
                         .HasColumnType("int");
@@ -1630,9 +1701,6 @@ namespace Includis.Data.SqlServer.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
-                    b.Property<DateTimeOffset>("BucketStart")
-                        .HasColumnType("datetimeoffset");
-
                     b.Property<int>("Cavities")
                         .HasColumnType("int");
 
@@ -1648,22 +1716,28 @@ namespace Includis.Data.SqlServer.Migrations
                     b.Property<double?>("CycleTimeMinSec")
                         .HasColumnType("float");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
                     b.Property<Guid>("MachineId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<Guid>("OrderId")
+                    b.Property<Guid?>("OrderId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<long>("Parts")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTimeOffset>("PeriodEnd")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("PeriodStart")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<Guid?>("SetupId")
                         .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("nvarchar(40)");
 
                     b.Property<long>("Strokes")
                         .HasColumnType("bigint");
@@ -1672,9 +1746,9 @@ namespace Includis.Data.SqlServer.Migrations
 
                     b.HasIndex("SetupId");
 
-                    b.HasIndex("MachineId", "BucketStart");
+                    b.HasIndex("MachineId", "PeriodStart");
 
-                    b.HasIndex("OrderId", "BucketStart");
+                    b.HasIndex("OrderId", "PeriodStart");
 
                     b.ToTable("ProductionSummary", (string)null);
                 });
@@ -1783,6 +1857,21 @@ namespace Includis.Data.SqlServer.Migrations
                     b.HasIndex("MaterialId");
 
                     b.ToTable("OrderMaterial", (string)null);
+                });
+
+            modelBuilder.Entity("OrderTool", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ToolId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("OrderId", "ToolId");
+
+                    b.HasIndex("ToolId");
+
+                    b.ToTable("OrderTool", (string)null);
                 });
 
             modelBuilder.Entity("RoleActivity", b =>
@@ -2133,6 +2222,34 @@ namespace Includis.Data.SqlServer.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Includis.Core.Domain.MachineMode", b =>
+                {
+                    b.HasOne("Includis.Core.Domain.Machine", null)
+                        .WithMany()
+                        .HasForeignKey("MachineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Includis.Core.Domain.ProductionOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Includis.Core.Domain.DowntimeReason", null)
+                        .WithMany()
+                        .HasForeignKey("ReasonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Includis.Core.Domain.MachineSetup", b =>
+                {
+                    b.HasOne("Includis.Core.Domain.Machine", null)
+                        .WithMany()
+                        .HasForeignKey("MachineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Includis.Core.Domain.MaintenancePlan", b =>
                 {
                     b.HasOne("Includis.Core.Domain.Machine", null)
@@ -2387,8 +2504,7 @@ namespace Includis.Data.SqlServer.Migrations
                     b.HasOne("Includis.Core.Domain.ProductionOrder", null)
                         .WithMany()
                         .HasForeignKey("OrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Includis.Core.Domain.MachineSetup", null)
                         .WithMany()
@@ -2457,6 +2573,21 @@ namespace Includis.Data.SqlServer.Migrations
                         .WithMany()
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OrderTool", b =>
+                {
+                    b.HasOne("Includis.Core.Domain.ProductionOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Includis.Core.Domain.Tool", null)
+                        .WithMany()
+                        .HasForeignKey("ToolId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
