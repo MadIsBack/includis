@@ -45,7 +45,7 @@ Navigation links, nach Aufgaben gruppiert: Produktion, Planung, Analyse, Stammda
 
 | Stufe | Bedeutung | Darstellung |
 | --- | --- | --- |
-| Normal | läuft, im Takt | grau, ● „Läuft“ |
+| Normal | läuft, im Takt | grün, ● „Läuft“ (Festlegung 11.12.: Läuft ist immer grün, auch in Laufzeitbalken) |
 | Hinweis | geplanter Zustand: Rüsten, Wartung, kein Auftrag | grau umrandet, ○ mit Text |
 | Warnung | steht ungeplant, Takt außerhalb Toleranz, Werkzeug bald fällig, offene Aufgabe | gelb #FFD24D, ▲ |
 | Alarm | ungebuchter Stillstand über Alarmgrenze, Werkzeug überschritten, Prozessgrenze | rot #C50F1F, ◆ |

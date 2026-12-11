@@ -326,7 +326,25 @@
                                     <div class="fact"><span class="k">@T("terminal.targetCycle")</span><span class="v">@Fmt.Dec(ao.TargetCycle.TotalSeconds, "0.#") <small class="caption">s</small></span></div>
                                 </div>
 
-                                @if (pickReason is { } pick)
+                                @if (confirmFinish == ao.Id)
+                                {
+                                    <div class="p-3 mb-3" style="border: 2px solid var(--warning, #f0b400); border-radius: 8px; font-size: 18px">
+                                        <strong>@(others.Count > 0 ? T("terminal.confirmLeave") : T("terminal.confirmFinish")) @ao.Number?</strong>
+                                        @if (machine?.Kind == WorkplaceKind.Machine && wpStatus != OrderStatus.Teardown && Can(ao, OrderStatus.Teardown))
+                                        {
+                                            <div class="caption mt-1">@T("terminal.finishHint")</div>
+                                        }
+                                        <div class="tbtn-row mt-3">
+                                            <button class="tbtn primary" @onclick="() => { confirmFinish = null; Go(ao, OrderStatus.Finished, null); }"><Icon Name="stop" /> @(others.Count > 0 ? T("action.leave") : T("action.finish"))</button>
+                                            @if (machine?.Kind == WorkplaceKind.Machine && wpStatus != OrderStatus.Teardown && Can(ao, OrderStatus.Teardown))
+                                            {
+                                                <button class="tbtn" @onclick="() => { confirmFinish = null; Begin(ao, OrderStatus.Teardown); }"><Icon Name="setup" /> @T("action.teardown")</button>
+                                            }
+                                            <button class="tbtn" @onclick="() => confirmFinish = null">@T("terminal.cancel")</button>
+                                        </div>
+                                    </div>
+                                }
+                                else if (pickReason is { } pick)
                                 {
                                     <div class="caption mb-2">@T(pick.Target == OrderStatus.Interrupted ? "terminal.reason" : "terminal.setupReason")</div>
                                     <ReasonGrid Reasons="PickReasons(pick.Target)" OnPick="r => Go(pick.Order, pick.Target, r)" />
@@ -339,7 +357,7 @@
                                         @if (Can(ao, OrderStatus.Production)) { <button class="tbtn primary" @onclick="() => Go(ao, OrderStatus.Production, null)"><Icon Name="play" /> @T("action.start")</button> }
                                         @if (Can(ao, OrderStatus.Interrupted)) { <button class="tbtn" @onclick="() => pickReason = (ao, OrderStatus.Interrupted)"><Icon Name="pause" /> @T("action.interrupt")</button> }
                                         @if (machine?.Kind == WorkplaceKind.Machine && Can(ao, OrderStatus.Teardown)) { <button class="tbtn" @onclick="() => Begin(ao, OrderStatus.Teardown)"><Icon Name="setup" /> @T("action.teardown")</button> }
-                                        @if (Can(ao, OrderStatus.Finished)) { <button class="tbtn" @onclick="() => Go(ao, OrderStatus.Finished, null)"><Icon Name="stop" /> @(others.Count > 0 ? T("action.leave") : T("action.finish"))</button> }
+                                        @if (Can(ao, OrderStatus.Finished)) { <button class="tbtn" @onclick="() => confirmFinish = ao.Id"><Icon Name="stop" /> @(others.Count > 0 ? T("action.leave") : T("action.finish"))</button> }
                                     </div>
                                     @if (machine?.Kind == WorkplaceKind.Machine)
                                     {
@@ -452,6 +470,7 @@
     private Dictionary<(Guid Order, Guid? Tool), int> cavityEdits = [];
     private MachineMode? mode;
     private bool showCavities;
+    private Guid? confirmFinish;
     private (ProductionOrder Order, OrderStatus Target)? pickReason;
     private OrderKpi? orderKpi;
     private IReadOnlyList<ProductionOrder> openOrders = [];

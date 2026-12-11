@@ -75,5 +75,8 @@
   "terminal.setupReason": "Typ av omställning",
   "terminal.modeOptimization": "Optimering pågår",
   "terminal.modeSampling": "Provtillverkning pågår",
-  "terminal.withoutOrder": "utan order"
+  "terminal.withoutOrder": "utan order",
+  "terminal.confirmFinish": "Vill du avsluta order",
+  "terminal.confirmLeave": "Vill du lämna order",
+  "terminal.finishHint": "Avsluta tar genast bort ordern från maskinen. Ska verktyget riggas ner, välj först ”Rigga ner”."
 }

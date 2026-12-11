@@ -97,5 +97,8 @@
   "terminal.setupReason": "Type of setup",
   "terminal.modeOptimization": "Optimizing",
   "terminal.modeSampling": "Sampling",
-  "terminal.withoutOrder": "without order"
+  "terminal.withoutOrder": "without order",
+  "terminal.confirmFinish": "Really finish order",
+  "terminal.confirmLeave": "Really leave order",
+  "terminal.finishHint": "Finishing removes the order from the machine at once. If the tool still has to be removed, choose “Tear down” first."
 }

@@ -26,7 +26,9 @@ public static class IncludisDatabase
         switch (provider)
         {
             case DatabaseProvider.SqlServer:
-                builder.UseSqlServer(connectionString, o => o.EnableRetryOnFailure().MigrationsAssembly("Includis.Data.SqlServer"));
+                // Kompatibilitätsgrad 120 (SQL Server 2014): keine OPENJSON-Abfragen, damit auch gewachsene Kundendatenbanken
+                // mit niedrigem Kompatibilitätsgrad funktionieren.
+                builder.UseSqlServer(connectionString, o => o.EnableRetryOnFailure().MigrationsAssembly("Includis.Data.SqlServer").UseCompatibilityLevel(120));
                 break;
             case DatabaseProvider.PostgreSql:
                 builder.UseNpgsql(connectionString, o => o.MigrationsAssembly("Includis.Data.PostgreSql"));

@@ -75,5 +75,8 @@
   "terminal.setupReason": "Druh seřízení",
   "terminal.modeOptimization": "Probíhá optimalizace",
   "terminal.modeSampling": "Probíhá vzorkování",
-  "terminal.withoutOrder": "bez zakázky"
+  "terminal.withoutOrder": "bez zakázky",
+  "terminal.confirmFinish": "Opravdu ukončit zakázku",
+  "terminal.confirmLeave": "Opravdu odhlásit ze zakázky",
+  "terminal.finishHint": "Ukončení zakázku hned odebere ze stroje. Pokud se ještě odstrojuje, nejdřív zvolte „Odstrojit“."
 }

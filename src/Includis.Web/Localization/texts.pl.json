@@ -75,5 +75,8 @@
   "terminal.setupReason": "Rodzaj przezbrojenia",
   "terminal.modeOptimization": "Trwa optymalizacja",
   "terminal.modeSampling": "Trwa próbkowanie",
-  "terminal.withoutOrder": "bez zlecenia"
+  "terminal.withoutOrder": "bez zlecenia",
+  "terminal.confirmFinish": "Na pewno zakończyć zlecenie",
+  "terminal.confirmLeave": "Na pewno wylogować ze zlecenia",
+  "terminal.finishHint": "Zakończenie od razu zdejmuje zlecenie z maszyny. Jeśli trzeba jeszcze zdemontować, najpierw wybierz „Demontaż“."
 }
