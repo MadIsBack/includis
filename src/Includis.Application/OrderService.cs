@@ -25,6 +25,9 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
     /// <summary>Betriebsarten Optimieren und Mustern.</summary>
     public ModeService Modes { get; } = new(data, time);
 
+    /// <summary>Gutmenge eines Auftrags (kommt aus den Kennzahlen; für die Mehrstufigkeit).</summary>
+    public Func<ProductionOrder, long>? GoodQuantity { get; set; }
+
     /// <summary>Wird nach dem Beenden eines Auftrags ausgelöst (z. B. für die ERP-Rückmeldung).</summary>
     public event Action<ProductionOrder>? Finished;
 
@@ -50,14 +53,24 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
             };
         }
 
+        if (order.Multiplier < 1 && specs is not null)
+        {
+            order = order with { Multiplier = 1 }; // keine Vorgabe: ein Teil je Takt
+        }
+
         if (order.Multiplier < 1)
         {
             throw new IncludisException("Der Multiplikator muss mindestens 1 sein.");
         }
 
+        if (order.TargetCycle <= TimeSpan.Zero && data.Articles.Get(order.ArticleId)?.TargetCycle is { } articleCycle)
+        {
+            order = order with { TargetCycle = articleCycle };
+        }
+
         if (order.TargetCycle <= TimeSpan.Zero)
         {
-            throw new IncludisException("Für den Auftrag fehlt der Soll-Takt (weder angegeben noch in den Fertigungsdaten).");
+            throw new IncludisException("Für den Auftrag fehlt der Soll-Takt (weder angegeben noch bei Werkzeug-Artikel oder Artikel).");
         }
 
         if (order.Materials.Count == 0 && data.Articles.Get(order.ArticleId) is { Materials.Count: > 0 } article)
@@ -179,6 +192,11 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
             throw new IncludisException($"Wechsel von {current} nach {target} ist nicht erlaubt.");
         }
 
+        if (target is OrderStatus.Setup or OrderStatus.Production && current == OrderStatus.Created)
+        {
+            CheckPredecessor(order);
+        }
+
         if (target is OrderStatus.Setup or OrderStatus.Production)
         {
             var group = RunGroupOf(order);
@@ -234,10 +252,69 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
         data.Orders.Save(updated);
         if (overall == OrderStatus.Finished)
         {
+            PassGoodToSuccessor(updated);
             Finished?.Invoke(updated);
         }
 
         return ev;
+    }
+
+    /// <summary>Folge-Arbeitsgang darf erst beginnen, wenn der vorherige Arbeitsgang weit genug ist (Arbeitsplan des Artikels).</summary>
+    private void CheckPredecessor(ProductionOrder order)
+    {
+        if (Routing.Predecessor(data, order) is not { } previous || previous.Status == OrderStatus.Finished
+            || Routing.Rule(data, order) is not { StartAfterPercent: > 0 } rule || GoodQuantity is null)
+        {
+            return;
+        }
+
+        var required = (long)Math.Ceiling(previous.TargetQuantity * Math.Clamp(rule.StartAfterPercent, 0, 100) / 100.0);
+        var good = GoodQuantity(previous);
+        if (good < required)
+        {
+            throw new IncludisException($"AG {order.Operation} darf erst beginnen, wenn {rule.StartAfterPercent} % von AG {previous.Operation} fertig sind ({good} von {required} Teilen).");
+        }
+    }
+
+    /// <summary>Gutmenge als Sollmenge des Folge-Arbeitsgangs übernehmen, wenn der Arbeitsplan es vorsieht.</summary>
+    private void PassGoodToSuccessor(ProductionOrder finished)
+    {
+        if (Routing.Successor(data, finished) is { } next && Routing.Rule(data, next) is { TakeGoodFromPrevious: true } && GoodQuantity is not null
+            && next.Status != OrderStatus.Finished)
+        {
+            data.Orders.Save(next with { TargetQuantity = GoodQuantity(finished) });
+        }
+    }
+
+    /// <summary>
+    /// Auftrag mit allen Arbeitsgängen aus dem Arbeitsplan des Artikels anlegen (je Arbeitsgang ein Auftrag mit gleicher
+    /// Nummer). Ohne Arbeitsplan wie <see cref="Create"/>.
+    /// </summary>
+    public IReadOnlyList<ProductionOrder> CreateWithRouting(ProductionOrder order, SpecService? specs = null)
+    {
+        var article = data.Articles.Get(order.ArticleId);
+        if (article is null || article.Operations.Count == 0 || data.Orders.Get(order.Id) is not null)
+        {
+            return [Create(order, specs)];
+        }
+
+        var created = new List<ProductionOrder>();
+        foreach (var op in article.Operations.OrderBy(o => Routing.Key(o.Operation)))
+        {
+            var first = created.Count == 0;
+            created.Add(Create(order with
+            {
+                Id = first ? order.Id : Guid.NewGuid(),
+                Operation = op.Operation,
+                MachineId = op.MachineId ?? order.MachineId,
+                ToolId = first ? order.ToolId : null,
+                // Folge-Arbeitsgänge: Takt aus den Werkzeug-Artikel-Vorgaben, sonst Soll-Takt des Artikels; ein Teil je Takt.
+                TargetCycle = first ? order.TargetCycle : specs is not null ? TimeSpan.Zero : article.TargetCycle ?? order.TargetCycle,
+                Multiplier = first ? order.Multiplier : specs is not null ? 0 : 1,
+            }, specs));
+        }
+
+        return created;
     }
 
     public ScrapBooking BookScrap(Guid orderId, long quantity, Guid? reasonId, Guid? userId, Guid? machineId = null)

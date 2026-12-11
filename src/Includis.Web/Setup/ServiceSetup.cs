@@ -95,6 +95,7 @@ public static class ServiceSetup
         builder.Services.AddSingleton<KpiService>();
         builder.Services.AddSingleton<Components.Shared.MachineViewBuilder>();
         builder.Services.AddSingleton<DowntimeService>();
+        builder.Services.AddSingleton<TraceService>();
         builder.Services.AddSingleton<ToolLifeService>();
         builder.Services.AddSingleton<AlertService>();
         builder.Services.AddSingleton<SignalIngestService>();

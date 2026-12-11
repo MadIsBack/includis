@@ -81,5 +81,7 @@ public sealed class DataChanges
         public IReadOnlyList<SignalRecord> Read(Guid machineId, SignalKind kind, TimeInterval period) => inner.Read(machineId, kind, period);
 
         public double Sum(Guid machineId, SignalKind kind, TimeInterval period) => inner.Sum(machineId, kind, period);
+
+        public Core.Domain.ShotRange? ShotRange(Guid machineId, DateTimeOffset from, DateTimeOffset to) => inner.ShotRange(machineId, from, to);
     }
 }

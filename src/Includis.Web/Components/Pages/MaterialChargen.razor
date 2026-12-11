@@ -1,0 +1,579 @@
+@page "/material"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IncludisData Data
+@inject MaterialService Materials
+@inject TraceService Trace
+
+<PageTitle>Material und Chargen – INCLUDIS 10.1</PageTitle>
+
+<PageHeader Title="Material und Chargen" Description="Wareneingang mit Chargen, Freigabe, Befüllen der Zuführstellen und Rückverfolgung: welche Charge in welchem Auftrag und Gebinde stecken kann." />
+
+<ul class="nav nav-tabs mb-3">
+    @foreach (var t in Tabs)
+    {
+        <li class="nav-item"><button class="nav-link @(tab == t ? "active" : string.Empty)" @onclick="() => { tab = t; message = null; }">@t</button></li>
+    }
+</ul>
+
+@if (message is not null)
+{
+    <div class="alert alert-@(isError ? "danger" : "success") py-2">@message</div>
+}
+
+@switch (tab)
+{
+    case "Chargen":
+        @if (canReceive)
+        {
+            <div class="mb-2"><button class="btn btn-primary btn-sm" @onclick="() => receiving = new()">Wareneingang buchen</button></div>
+        }
+        <section class="surface p-0"><div class="table-wrap">
+            <table class="table table-sm align-middle master">
+                <thead><tr><th>Charge</th><th>Material</th><th>Lieferanten-Charge</th><th class="text-end">Menge</th><th>Eingang</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var lot in Data.Lots.All().OrderByDescending(l => l.ReceivedAt).Take(500))
+                    {
+                        var mat = Data.Materials.Get(lot.MaterialId);
+                        <tr>
+                            <td>@lot.Number</td>
+                            <td>@mat?.Number @mat?.Name</td>
+                            <td>@lot.SupplierLot</td>
+                            <td class="text-end">@lot.Quantity.ToString("0.##") @mat?.Unit</td>
+                            <td>@Fmt.Local(lot.ReceivedAt)</td>
+                            <td><span class="badge @StatusCss(lot.Status)">@StatusText(lot.Status)</span></td>
+                            <td class="text-end text-nowrap">
+                                @if (canRelease && lot.Status != LotStatus.Released)
+                                {
+                                    <button class="btn btn-outline-success btn-sm" @onclick="() => SetStatus(lot, LotStatus.Released)">Freigeben</button>
+                                }
+                                @if (canRelease && lot.Status != LotStatus.Blocked)
+                                {
+                                    <button class="btn btn-outline-danger btn-sm ms-1" @onclick="() => SetStatus(lot, LotStatus.Blocked)">Sperren</button>
+                                }
+                                <button class="btn btn-outline-secondary btn-sm ms-1" @onclick="() => { traceLot = lot.Id; traceOrder = null; tab = Tabs[2]; }">Verwendung</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div></section>
+        break;
+
+    case "Befüllen":
+        @if (canReceive)
+        {
+            <section class="surface mb-3">
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label">Zuführstelle</label>
+                        <select class="form-select" @bind="fillPoint">
+                            <option value="">– wählen –</option>
+                            @foreach (var p in Data.FeedPoints.All().OrderBy(p => p.Name))
+                            {
+                                <option value="@p.Id">@p.Name (@KindText(p.Kind))</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Charge (freigegeben)</label>
+                        <select class="form-select" @bind="fillLot">
+                            <option value="">– wählen –</option>
+                            @foreach (var l in Data.Lots.Where(l => l.Status == LotStatus.Released).OrderByDescending(l => l.ReceivedAt))
+                            {
+                                <option value="@l.Id">@l.Number – @Data.Materials.Get(l.MaterialId)?.Number</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label">Menge</label>
+                        <input class="form-control" type="number" min="0" step="any" @bind="fillQuantity" />
+                    </div>
+                    <div class="col-md-2"><button class="btn btn-primary w-100" @onclick="Fill">Befüllen</button></div>
+                </div>
+            </section>
+        }
+        <section class="surface p-0"><div class="table-wrap">
+            <table class="table table-sm master">
+                <thead><tr><th>Zeitpunkt</th><th>Zuführstelle</th><th>Charge</th><th class="text-end">Menge</th><th>Arbeitsplätze</th><th>Benutzer</th></tr></thead>
+                <tbody>
+                    @foreach (var f in Data.LotFillings.All().OrderByDescending(f => f.Timestamp).Take(300))
+                    {
+                        <tr>
+                            <td>@Fmt.Local(f.Timestamp)</td>
+                            <td>@Data.FeedPoints.Get(f.FeedPointId)?.Name</td>
+                            <td>@Data.Lots.Get(f.LotId)?.Number</td>
+                            <td class="text-end">@f.Quantity.ToString("0.##")</td>
+                            <td>@string.Join(", ", Trace.MachinesFedBy(f.FeedPointId).Select(m => Data.Machines.Get(m)?.Number))</td>
+                            <td>@(f.UserId is { } u ? Data.Users.Get(u)?.DisplayName : string.Empty)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div></section>
+        break;
+
+    case "Rückverfolgung":
+        <section class="surface mb-3">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label">Vorwärts: Charge → Aufträge, Gebinde</label>
+                    <select class="form-select" value="@traceLot" @onchange="e => { traceLot = Guid.TryParse(e.Value?.ToString(), out var g) ? g : null; traceOrder = null; }">
+                        <option value="">– Charge wählen –</option>
+                        @foreach (var l in Data.Lots.All().OrderByDescending(l => l.ReceivedAt))
+                        {
+                            <option value="@l.Id">@l.Number – @Data.Materials.Get(l.MaterialId)?.Number</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Rückwärts: Auftrag → Chargen</label>
+                    <select class="form-select" value="@traceOrder" @onchange="e => { traceOrder = Guid.TryParse(e.Value?.ToString(), out var g) ? g : null; traceLot = null; }">
+                        <option value="">– Auftrag wählen –</option>
+                        @foreach (var o in Data.Orders.Where(o => o.Status != OrderStatus.Created).OrderByDescending(o => o.Number))
+                        {
+                            <option value="@o.Id">@o.Number @o.Operation</option>
+                        }
+                    </select>
+                </div>
+            </div>
+        </section>
+        @if (traceLot is { } lotId)
+        {
+            var used = Trace.WhereUsed(lotId);
+            <section class="surface p-0"><div class="table-wrap">
+                <table class="table table-sm master">
+                    <thead><tr><th>Auftrag</th><th>Artikel</th><th>Arbeitsplatz</th><th>Von</th><th>Bis</th><th>Charge enthalten</th><th>Gebinde</th></tr></thead>
+                    <tbody>
+                        @if (used.Count == 0)
+                        {
+                            <tr><td colspan="7" class="text-muted">Die Charge wurde bisher nicht verarbeitet.</td></tr>
+                        }
+                        @foreach (var u in used)
+                        {
+                            <tr>
+                                <td>@u.Order.Number @u.Order.Operation</td>
+                                <td>@Data.Articles.Get(u.Order.ArticleId)?.Number</td>
+                                <td>@u.Machine.Number</td>
+                                <td>@Fmt.Local(u.Interval.Start)</td>
+                                <td>@Fmt.Local(u.Interval.End)</td>
+                                <td>@(u.Certain ? "sicher" : "möglich (Vermischung)")</td>
+                                <td>@string.Join(", ", u.Containers.Select(c => c.Number))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div></section>
+        }
+        @if (traceOrder is { } orderId)
+        {
+            var lots = Trace.LotsOfOrder(orderId);
+            var containers = Data.Containers.Where(c => c.OrderId == orderId).OrderBy(c => c.ClosedAt).ToList();
+            <section class="surface p-0 mb-3"><div class="table-wrap">
+                <table class="table table-sm master">
+                    <thead><tr><th>Charge</th><th>Material</th><th>Arbeitsplatz</th><th>Von</th><th>Bis</th><th>Enthalten</th><th>Status</th></tr></thead>
+                    <tbody>
+                        @if (lots.Count == 0)
+                        {
+                            <tr><td colspan="7" class="text-muted">Für die Produktionszeit des Auftrags ist keine Befüllung erfasst.</td></tr>
+                        }
+                        @foreach (var l in lots.OrderBy(l => l.Interval.Start))
+                        {
+                            <tr>
+                                <td>@l.Lot.Number</td>
+                                <td>@l.Material?.Number @l.Material?.Name</td>
+                                <td>@l.Machine.Number</td>
+                                <td>@Fmt.Local(l.Interval.Start)</td>
+                                <td>@Fmt.Local(l.Interval.End)</td>
+                                <td>@(l.Certain ? "sicher" : "möglich (Vermischung)")</td>
+                                <td><span class="badge @StatusCss(l.Lot.Status)">@StatusText(l.Lot.Status)</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div></section>
+            <h2 class="h6">Gebinde des Auftrags</h2>
+            <section class="surface p-0"><div class="table-wrap">
+                <table class="table table-sm master">
+                    <thead><tr><th>Gebinde</th><th class="text-end">Menge</th><th>Gefüllt von</th><th>bis</th><th>Schüsse</th></tr></thead>
+                    <tbody>
+                        @if (containers.Count == 0)
+                        {
+                            <tr><td colspan="5" class="text-muted">Keine Gebinde abgeschlossen.</td></tr>
+                        }
+                        @foreach (var c in containers)
+                        {
+                            <tr>
+                                <td>@c.Number</td>
+                                <td class="text-end">@Fmt.Number(c.Quantity)</td>
+                                <td>@Fmt.Local(c.OpenedAt)</td>
+                                <td>@Fmt.Local(c.ClosedAt)</td>
+                                <td>@string.Join(", ", c.Shots.Select(s => $"{s.FirstShot}–{s.LastShot}"))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div></section>
+        }
+        break;
+
+    case "Materialien":
+        @if (canEdit)
+        {
+            <div class="mb-2"><button class="btn btn-primary btn-sm" @onclick="() => editMaterial = new MaterialRow()">Material hinzufügen</button></div>
+        }
+        <section class="surface p-0"><div class="table-wrap">
+            <table class="table table-sm master">
+                <thead><tr><th>Nummer</th><th>Name</th><th>Einheit</th><th>Kategorie</th></tr></thead>
+                <tbody>
+                    @foreach (var m in Data.Materials.All().OrderBy(m => m.Number))
+                    {
+                        <tr class="@(canEdit ? "clickable" : string.Empty)" @onclick="() => { if (canEdit) editMaterial = new MaterialRow(m); }">
+                            <td>@m.Number</td><td>@m.Name</td><td>@m.Unit</td><td>@m.Category</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div></section>
+        break;
+
+    case "Zuführstellen":
+        @if (canEdit)
+        {
+            <div class="mb-2"><button class="btn btn-primary btn-sm" @onclick="() => editPoint = new PointRow()">Zuführstelle hinzufügen</button></div>
+        }
+        <section class="surface p-0"><div class="table-wrap">
+            <table class="table table-sm master">
+                <thead><tr><th>Name</th><th>Art</th><th>Bestandteil</th><th>Versorgt</th><th class="text-end">Mindest-Durchlauf</th><th class="text-end">Vermischung</th></tr></thead>
+                <tbody>
+                    @foreach (var p in Data.FeedPoints.All().OrderBy(p => p.Name))
+                    {
+                        <tr class="@(canEdit ? "clickable" : string.Empty)" @onclick="() => { if (canEdit) editPoint = new PointRow(p); }">
+                            <td>@p.Name</td>
+                            <td>@KindText(p.Kind)</td>
+                            <td>@ComponentText(p.Component)</td>
+                            <td>@(p.FeedsId is { } n ? "→ " + Data.FeedPoints.Get(n)?.Name : p.MachineId is { } m ? "Arbeitsplatz " + Data.Machines.Get(m)?.Number : "–")</td>
+                            <td class="text-end">@Fmt.Minutes(p.MinTransit)</td>
+                            <td class="text-end">@Fmt.Hours(p.MixDuration)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div></section>
+        break;
+}
+
+@if (receiving is not null)
+{
+    <Modal Title="Wareneingang" Width="640px" OnClose="() => receiving = null">
+        <div class="row g-2">
+            <div class="col-md-6"><label class="form-label">Lieferant</label><input class="form-control" @bind="receiving.Supplier" /></div>
+            <div class="col-md-6"><label class="form-label">Lieferschein</label><input class="form-control" @bind="receiving.Note" /></div>
+            <div class="col-md-6">
+                <label class="form-label">Material</label>
+                <select class="form-select" @bind="receiving.Material">
+                    <option value="">– wählen –</option>
+                    @foreach (var m in Data.Materials.All().OrderBy(m => m.Number))
+                    {
+                        <option value="@m.Number">@m.Number – @m.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3"><label class="form-label">Menge</label><input class="form-control" type="number" min="0" step="any" @bind="receiving.Quantity" /></div>
+            <div class="col-md-3"><label class="form-label">Gebinde</label><input class="form-control" type="number" min="1" max="100" @bind="receiving.Count" title="Anzahl Chargen (z. B. Säcke, Oktabins) mit je der Menge" /></div>
+            <div class="col-md-6"><label class="form-label">Lieferanten-Charge</label><input class="form-control" @bind="receiving.SupplierLot" /></div>
+            <div class="col-md-6 d-flex align-items-end"><div class="form-check"><input id="rel" class="form-check-input" type="checkbox" @bind="receiving.Release" disabled="@(!canRelease)" /><label class="form-check-label" for="rel">gleich freigeben</label></div></div>
+        </div>
+        <EditButtons OnSave="Receive" OnCancel="() => receiving = null" />
+    </Modal>
+}
+
+@if (editMaterial is not null)
+{
+    <Modal Title="@(editMaterial.Id is null ? "Neues Material" : $"Material {editMaterial.Number}")" Width="560px" OnClose="() => editMaterial = null">
+        <div class="row g-2">
+            <div class="col-md-6"><label class="form-label">Nummer</label><input class="form-control" @bind="editMaterial.Number" disabled="@(editMaterial.Id is not null)" /></div>
+            <div class="col-md-6"><label class="form-label">Einheit</label><input class="form-control" @bind="editMaterial.Unit" /></div>
+            <div class="col-md-12"><label class="form-label">Name</label><input class="form-control" @bind="editMaterial.Name" /></div>
+            <div class="col-md-12"><label class="form-label">Kategorie</label><input class="form-control" @bind="editMaterial.Category" placeholder="z. B. Neuware, Masterbatch, Mahlgut" /></div>
+        </div>
+        <EditButtons OnSave="SaveMaterial" OnCancel="() => editMaterial = null" />
+    </Modal>
+}
+
+@if (editPoint is not null)
+{
+    <Modal Title="@(editPoint.Id is null ? "Neue Zuführstelle" : editPoint.Name)" Width="640px" OnClose="() => editPoint = null">
+        <div class="row g-2">
+            <div class="col-md-6"><label class="form-label">Name</label><input class="form-control" @bind="editPoint.Name" /></div>
+            <div class="col-md-3">
+                <label class="form-label">Art</label>
+                <select class="form-select" @bind="editPoint.Kind">
+                    @foreach (var k in Enum.GetValues<FeedPointKind>())
+                    {
+                        <option value="@k">@KindText(k)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Bestandteil</label>
+                <select class="form-select" @bind="editPoint.Component">
+                    @foreach (var c in Enum.GetValues<MaterialComponent>())
+                    {
+                        <option value="@c">@ComponentText(c)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Versorgt Zuführstelle</label>
+                <select class="form-select" @bind="editPoint.Feeds">
+                    <option value="">– keine (letzte vor der Maschine) –</option>
+                    @foreach (var p in Data.FeedPoints.All().Where(p => p.Id != editPoint.Id).OrderBy(p => p.Name))
+                    {
+                        <option value="@p.Id">@p.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">oder Arbeitsplatz</label>
+                <select class="form-select" @bind="editPoint.Machine" disabled="@(editPoint.Feeds is not null)">
+                    <option value="">– keiner –</option>
+                    @foreach (var m in Data.Machines.All().OrderBy(m => m.Number))
+                    {
+                        <option value="@m.Id">@m.Number @m.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-6"><label class="form-label">Mindest-Durchlauf bis zur nächsten Stelle (min)</label><input class="form-control" type="number" min="0" @bind="editPoint.TransitMinutes" /></div>
+            <div class="col-md-6"><label class="form-label">Vermischung nach Befüllen (h)</label><input class="form-control" type="number" min="0" step="0.25" @bind="editPoint.MixHours" title="So lange kann die vorherige Charge noch im Material sein." /></div>
+        </div>
+        <EditButtons OnSave="SavePoint" OnCancel="() => editPoint = null" />
+    </Modal>
+}
+
+@code {
+    private static readonly string[] Tabs = ["Chargen", "Befüllen", "Rückverfolgung", "Materialien", "Zuführstellen"];
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private string tab = Tabs[0];
+    private bool canReceive;
+    private bool canRelease;
+    private bool canEdit;
+    private Guid? userId;
+    private string? message;
+    private bool isError;
+
+    private Guid? fillPoint;
+    private Guid? fillLot;
+    private decimal fillQuantity;
+    private Guid? traceLot;
+    private Guid? traceOrder;
+    private ReceiptRow? receiving;
+    private MaterialRow? editMaterial;
+    private PointRow? editPoint;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        canReceive = user.HasClaim(ClaimNames.Activity, Activities.MaterialReceive);
+        canRelease = user.HasClaim(ClaimNames.Activity, Activities.MaterialRelease);
+        canEdit = user.HasClaim(ClaimNames.Activity, Activities.MasterDataEdit);
+        userId = Guid.TryParse(user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : null;
+    }
+
+    private void Run(Action action, string success)
+    {
+        try
+        {
+            action();
+            message = success;
+            isError = false;
+        }
+        catch (IncludisException ex)
+        {
+            message = ex.Message;
+            isError = true;
+        }
+    }
+
+    private void SetStatus(MaterialLot lot, LotStatus status) =>
+        Run(() => Data.Lots.Save(lot with { Status = status }), $"Charge {lot.Number}: {StatusText(status)}.");
+
+    private void Fill()
+    {
+        if (fillPoint is not { } p || fillLot is not { } l)
+        {
+            message = "Bitte Zuführstelle und Charge wählen.";
+            isError = true;
+            return;
+        }
+
+        Run(() => Trace.Fill(l, p, fillQuantity, userId), $"Charge {Data.Lots.Get(l)?.Number} in {Data.FeedPoints.Get(p)?.Name} gefüllt.");
+        fillQuantity = 0;
+    }
+
+    private void Receive()
+    {
+        var r = receiving!;
+        if (string.IsNullOrWhiteSpace(r.Material))
+        {
+            message = "Bitte ein Material wählen.";
+            isError = true;
+            return;
+        }
+
+        var lines = Enumerable.Range(0, Math.Clamp(r.Count, 1, 100))
+            .Select(_ => new DeliveryLine(r.Material, r.Quantity) { SupplierLot = r.SupplierLot, Status = r.Release && canRelease ? LotStatus.Released : LotStatus.Blocked })
+            .ToList();
+        IReadOnlyList<MaterialLot> created = [];
+        Run(() => created = Materials.Record(new DeliveryInput(r.Supplier, lines) { DeliveryNote = r.Note, Source = "Eingabe" }, userId).Lots, string.Empty);
+        if (!isError)
+        {
+            message = $"Wareneingang gebucht: {string.Join(", ", created.Select(c => c.Number))}.";
+            receiving = null;
+        }
+    }
+
+    private void SaveMaterial()
+    {
+        var m = editMaterial!;
+        if (string.IsNullOrWhiteSpace(m.Number) || string.IsNullOrWhiteSpace(m.Name))
+        {
+            message = "Nummer und Name sind Pflicht.";
+            isError = true;
+            return;
+        }
+
+        if (m.Id is null && Data.Materials.All().Any(x => string.Equals(x.Number, m.Number.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            message = $"Material {m.Number} gibt es schon.";
+            isError = true;
+            return;
+        }
+
+        Data.Materials.Save(new Material(m.Id ?? Guid.NewGuid(), m.Number.Trim(), m.Name.Trim(), string.IsNullOrWhiteSpace(m.Unit) ? "kg" : m.Unit.Trim()) { Category = string.IsNullOrWhiteSpace(m.Category) ? null : m.Category.Trim() });
+        message = $"Material {m.Number} gespeichert.";
+        isError = false;
+        editMaterial = null;
+    }
+
+    private void SavePoint()
+    {
+        var p = editPoint!;
+        if (string.IsNullOrWhiteSpace(p.Name))
+        {
+            message = "Bitte einen Namen angeben.";
+            isError = true;
+            return;
+        }
+
+        var plant = p.Machine is { } mid ? Data.Machines.Get(mid)?.PlantId : null;
+        plant ??= Data.Plants.All().FirstOrDefault()?.Id ?? Guid.Empty;
+        var point = new FeedPoint(p.Id ?? Guid.NewGuid(), plant.Value, p.Name.Trim(), p.Kind)
+        {
+            Component = p.Component,
+            FeedsId = p.Feeds,
+            MachineId = p.Feeds is null ? p.Machine : null,
+            MinTransit = TimeSpan.FromMinutes(Math.Max(0, p.TransitMinutes)),
+            MixDuration = TimeSpan.FromHours(Math.Max(0, p.MixHours)),
+        };
+        Data.FeedPoints.Save(point);
+        message = $"Zuführstelle {point.Name} gespeichert.";
+        isError = false;
+        editPoint = null;
+    }
+
+    private static string StatusText(LotStatus s) => s switch
+    {
+        LotStatus.Blocked => "gesperrt",
+        LotStatus.Released => "freigegeben",
+        _ => "verbraucht",
+    };
+
+    private static string StatusCss(LotStatus s) => s switch
+    {
+        LotStatus.Blocked => "text-bg-danger",
+        LotStatus.Released => "text-bg-success",
+        _ => "text-bg-secondary",
+    };
+
+    private static string KindText(FeedPointKind k) => k switch
+    {
+        FeedPointKind.Silo => "Silo",
+        FeedPointKind.Dryer => "Trockner",
+        FeedPointKind.Hopper => "Trichter",
+        _ => "Dosiergerät",
+    };
+
+    private static string ComponentText(MaterialComponent c) => c switch
+    {
+        MaterialComponent.Virgin => "Neuware",
+        MaterialComponent.Masterbatch => "Masterbatch",
+        MaterialComponent.Regrind => "Mahlgut",
+        MaterialComponent.Additive => "Additiv",
+        _ => "Einlegeteil",
+    };
+
+    private sealed class ReceiptRow
+    {
+        public string Supplier { get; set; } = string.Empty;
+        public string? Note { get; set; }
+        public string Material { get; set; } = string.Empty;
+        public decimal Quantity { get; set; }
+        public int Count { get; set; } = 1;
+        public string? SupplierLot { get; set; }
+        public bool Release { get; set; }
+    }
+
+    private sealed class MaterialRow
+    {
+        public MaterialRow()
+        {
+        }
+
+        public MaterialRow(Material m)
+        {
+            Id = m.Id;
+            Number = m.Number;
+            Name = m.Name;
+            Unit = m.Unit;
+            Category = m.Category;
+        }
+
+        public Guid? Id { get; }
+        public string Number { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Unit { get; set; } = "kg";
+        public string? Category { get; set; }
+    }
+
+    private sealed class PointRow
+    {
+        public PointRow()
+        {
+        }
+
+        public PointRow(FeedPoint p)
+        {
+            Id = p.Id;
+            Name = p.Name;
+            Kind = p.Kind;
+            Component = p.Component;
+            Feeds = p.FeedsId;
+            Machine = p.MachineId;
+            TransitMinutes = (int)p.MinTransit.TotalMinutes;
+            MixHours = p.MixDuration.TotalHours;
+        }
+
+        public Guid? Id { get; }
+        public string Name { get; set; } = string.Empty;
+        public FeedPointKind Kind { get; set; } = FeedPointKind.Hopper;
+        public MaterialComponent Component { get; set; }
+        public Guid? Feeds { get; set; }
+        public Guid? Machine { get; set; }
+        public int TransitMinutes { get; set; }
+        public double MixHours { get; set; }
+    }
+}

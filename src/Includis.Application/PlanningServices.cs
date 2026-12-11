@@ -22,8 +22,15 @@ public sealed class ScheduleService(IncludisData data, OrderService orders, KpiS
             .ThenBy(o => o.DueDate ?? DateTimeOffset.MaxValue)
             .ThenBy(o => o.Number)];
 
-    public IReadOnlyList<PlannedSlot> Plan(Guid machineId)
+    public IReadOnlyList<PlannedSlot> Plan(Guid machineId) => Plan(machineId, []);
+
+    private IReadOnlyList<PlannedSlot> Plan(Guid machineId, HashSet<Guid> visiting)
     {
+        if (!visiting.Add(machineId))
+        {
+            return []; // Arbeitsgänge im Kreis über Maschinen: Abhängigkeit hier nicht weiter verfolgen
+        }
+
         var machine = data.Machines.Get(machineId) ?? throw new IncludisException("Die Maschine gibt es nicht.");
         var now = time.GetUtcNow();
         var free = new Queue<TimeInterval>(data.CalendarOf(machine).GetPlannedIntervals(new TimeInterval(now, now + Horizon)));
@@ -39,6 +46,21 @@ public sealed class ScheduleService(IncludisData data, OrderService orders, KpiS
             if (order.Status is OrderStatus.Created or OrderStatus.Setup)
             {
                 work += TimeSpan.FromMinutes(order.PlannedSetupMinutes);
+            }
+
+            // Mehrstufigkeit: frühestens, wenn der vorherige Arbeitsgang laut Arbeitsplan weit genug ist.
+            if (order.Status == OrderStatus.Created && Routing.Predecessor(data, order) is { Status: not OrderStatus.Finished } previous
+                && Routing.Rule(data, order) is { } rule)
+            {
+                var previousSlot = Plan(previous.MachineId, [.. visiting]).FirstOrDefault(p => p.Order.Id == previous.Id);
+                if (previousSlot is not null)
+                {
+                    var earliest = previousSlot.Start + (previousSlot.End - previousSlot.Start) * (Math.Clamp(rule.StartAfterPercent, 0, 100) / 100.0);
+                    if (earliest > cursor)
+                    {
+                        cursor = earliest;
+                    }
+                }
             }
 
             var start = (DateTimeOffset?)null;

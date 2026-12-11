@@ -78,5 +78,8 @@
   "terminal.withoutOrder": "bez zakázky",
   "terminal.confirmFinish": "Opravdu ukončit zakázku",
   "terminal.confirmLeave": "Opravdu odhlásit ze zakázky",
-  "terminal.finishHint": "Ukončení zakázku hned odebere ze stroje. Pokud se ještě odstrojuje, nejdřív zvolte „Odstrojit“."
+  "terminal.finishHint": "Ukončení zakázku hned odebere ze stroje. Pokud se ještě odstrojuje, nejdřív zvolte „Odstrojit“.",
+  "terminal.closeContainer": "Close container",
+  "terminal.containerQuantity": "Quantity in container",
+  "terminal.containerClosed": "Container {0} closed with {1} parts."
 }

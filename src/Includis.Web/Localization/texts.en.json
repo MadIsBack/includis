@@ -100,5 +100,8 @@
   "terminal.withoutOrder": "without order",
   "terminal.confirmFinish": "Really finish order",
   "terminal.confirmLeave": "Really leave order",
-  "terminal.finishHint": "Finishing removes the order from the machine at once. If the tool still has to be removed, choose “Tear down” first."
+  "terminal.finishHint": "Finishing removes the order from the machine at once. If the tool still has to be removed, choose “Tear down” first.",
+  "terminal.closeContainer": "Close container",
+  "terminal.containerQuantity": "Quantity in container",
+  "terminal.containerClosed": "Container {0} closed with {1} parts."
 }

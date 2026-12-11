@@ -78,5 +78,8 @@
   "terminal.withoutOrder": "utan order",
   "terminal.confirmFinish": "Vill du avsluta order",
   "terminal.confirmLeave": "Vill du lämna order",
-  "terminal.finishHint": "Avsluta tar genast bort ordern från maskinen. Ska verktyget riggas ner, välj först ”Rigga ner”."
+  "terminal.finishHint": "Avsluta tar genast bort ordern från maskinen. Ska verktyget riggas ner, välj först ”Rigga ner”.",
+  "terminal.closeContainer": "Stäng förpackning",
+  "terminal.containerQuantity": "Antal i förpackning",
+  "terminal.containerClosed": "Förpackning {0} stängd med {1} delar."
 }

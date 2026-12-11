@@ -213,10 +213,12 @@ public sealed class EfSignalStore(IDbContextFactory<IncludisDbContext> contexts)
         {
             var number = db.Shots.Where(x => x.MachineId == machineId).Max(x => (long?)x.ShotNumber) ?? 0;
             var setups = SetupsIn(db, machineId, shots.Keys.Min(), shots.Keys.Max());
+            var states = StatesIn(db, machineId, shots.Keys.Min(), shots.Keys.Max());
             foreach (var shot in shots.Values.OrderBy(x => x.Timestamp))
             {
                 shot.ShotNumber = ++number;
                 shot.SetupId = setups.LastOrDefault(su => su.Covers(shot.Timestamp))?.Id;
+                shot.MaterialStateId = states.LastOrDefault(st => st.ValidFrom <= shot.Timestamp && (st.ValidTo == null || shot.Timestamp < st.ValidTo))?.Id;
             }
 
             db.Shots.AddRange(shots.Values);
@@ -249,6 +251,27 @@ public sealed class EfSignalStore(IDbContextFactory<IncludisDbContext> contexts)
         if (shots.Count > 0)
         {
             Summarize(db, machineId, shots.Keys.Min(), shots.Keys.Max());
+        }
+    }
+
+    private static List<MaterialState> StatesIn(IncludisDbContext db, Guid machineId, DateTimeOffset from, DateTimeOffset to) =>
+        [.. db.Set<MaterialState>().AsNoTracking()
+            .Where(st => st.MachineId == machineId && st.ValidFrom <= to && (st.ValidTo == null || st.ValidTo > from))
+            .OrderBy(st => st.ValidFrom)];
+
+    /// <summary>Schüsse ab einem Zeitpunkt ihrem Materialstand zuordnen (nach Befüllung oder Korrektur).</summary>
+    public void RelinkMaterial(Guid machineId, DateTimeOffset from)
+    {
+        using var db = contexts.CreateDbContext();
+        db.Shots.Where(x => x.MachineId == machineId && x.Timestamp >= from && x.MaterialStateId != null)
+            .ExecuteUpdate(u => u.SetProperty(x => x.MaterialStateId, (Guid?)null));
+        foreach (var st in StatesIn(db, machineId, from, DateTimeOffset.MaxValue))
+        {
+            var start = st.ValidFrom > from ? st.ValidFrom : from;
+            var end = st.ValidTo ?? DateTimeOffset.MaxValue;
+            var id = st.Id;
+            db.Shots.Where(x => x.MachineId == machineId && x.Timestamp >= start && x.Timestamp < end)
+                .ExecuteUpdate(u => u.SetProperty(x => x.MaterialStateId, (Guid?)id));
         }
     }
 
@@ -487,6 +510,15 @@ public sealed class EfSignalStore(IDbContextFactory<IncludisDbContext> contexts)
         return calendar.ToCalendar(tz).GetShifts(period).Select(s => s.Interval);
     }
 
+    public ShotRange? ShotRange(Guid machineId, DateTimeOffset from, DateTimeOffset to)
+    {
+        using var db = contexts.CreateDbContext();
+        var shots = db.Shots.Where(x => x.MachineId == machineId && x.Timestamp >= from && x.Timestamp < to);
+        var first = shots.Min(x => (long?)x.ShotNumber);
+        var last = shots.Max(x => (long?)x.ShotNumber);
+        return first is { } f && last is { } l ? new ShotRange(machineId, f, l) : null;
+    }
+
     public IReadOnlyList<SignalRecord> Read(Guid machineId, TimeInterval period)
     {
         using var db = contexts.CreateDbContext();
@@ -612,7 +644,7 @@ public sealed class EfRepositoryFactory(IDbContextFactory<IncludisDbContext> con
     /// <summary>Tabellen, die wachsen und nie ganz geladen werden.</summary>
     public static IReadOnlySet<Type> Large { get; } = new HashSet<Type>
     {
-        typeof(OrderEvent), typeof(ScrapBooking), typeof(DowntimeAssignment), typeof(ProductionBooking), typeof(NotificationLogEntry), typeof(KpiSlice), typeof(MachineSetup), typeof(MachineMode),
+        typeof(OrderEvent), typeof(ScrapBooking), typeof(DowntimeAssignment), typeof(ProductionBooking), typeof(NotificationLogEntry), typeof(KpiSlice), typeof(MachineSetup), typeof(MachineMode), typeof(MaterialState), typeof(LotFilling), typeof(Container),
     };
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Type, object> repositories = new();

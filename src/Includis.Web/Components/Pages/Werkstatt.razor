@@ -15,6 +15,7 @@
 @inject DocumentLinks Links
 @inject MachineViewBuilder Views
 @inject ReasonService Reasons
+@inject TraceService Trace
 
 <PageTitle>@T("terminal.title") – INCLUDIS 10.1</PageTitle>
 
@@ -367,6 +368,22 @@
                                             @if (CanActivity(Activities.OrderSetup)) { <button class="tbtn small @(showCavities ? "primary" : string.Empty)" @onclick="ToggleCavities">@T("terminal.cavities")</button> }
                                         </div>
                                     }
+                                    @if (Data.Articles.Get(ao.ArticleId) is { UsesContainers: true } cart && wpStatus == OrderStatus.Production && CanActivity(Activities.OrderStart))
+                                    {
+                                        <div class="tbtn-row mt-2">
+                                            @if (containerQuantity is null)
+                                            {
+                                                <button class="tbtn small" @onclick="() => containerQuantity = cart.ContainerQuantity ?? 0"><Icon Name="check" /> @T("terminal.closeContainer")</button>
+                                            }
+                                            else
+                                            {
+                                                <span class="caption">@T("terminal.containerQuantity")</span>
+                                                <input class="form-control" style="width: 140px; font-size: 20px" type="number" min="1" @bind="containerQuantity" />
+                                                <button class="tbtn small primary" @onclick="() => CloseContainer(ao)">@T("terminal.apply")</button>
+                                                <button class="tbtn small" @onclick="() => containerQuantity = null">@T("terminal.cancel")</button>
+                                            }
+                                        </div>
+                                    }
                                 }
                                 @if (showCavities && setup is { } su)
                                 {
@@ -470,6 +487,7 @@
     private Dictionary<(Guid Order, Guid? Tool), int> cavityEdits = [];
     private MachineMode? mode;
     private bool showCavities;
+    private long? containerQuantity;
     private Guid? confirmFinish;
     private (ProductionOrder Order, OrderStatus Target)? pickReason;
     private OrderKpi? orderKpi;
@@ -680,6 +698,23 @@
         Orders.Setups.SetCavities(MachineId, output.OrderId, output.ToolId, cavityEdits[(output.OrderId, output.ToolId)], user?.Id);
         cavityEdits = [];
     });
+
+    private void CloseContainer(ProductionOrder order)
+    {
+        try
+        {
+            RequireActivity(Activities.OrderStart, machine!.PlantId);
+            var c = Trace.CloseContainer(order.Id, MachineId, containerQuantity ?? 0, user?.Id);
+            containerQuantity = null;
+            Show(string.Format(T("terminal.containerClosed"), c.Number, Fmt.Number(c.Quantity)), false);
+        }
+        catch (IncludisException ex)
+        {
+            Show(ex.Message, true);
+        }
+
+        Refresh(keepMessage: true);
+    }
 
     /// <summary>Rüsten bzw. Abrüsten: gibt es mehrere Gründe (Farbwechsel, Werkzeugwechsel …), wählt der Werker.</summary>
     private void Begin(ProductionOrder order, OrderStatus target)

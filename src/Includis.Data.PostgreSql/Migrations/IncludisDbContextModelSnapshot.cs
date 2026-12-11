@@ -48,6 +48,38 @@ namespace Includis.Data.PostgreSql.Migrations
                     b.ToTable("ArticleMaterial", (string)null);
                 });
 
+            modelBuilder.Entity("ArticleOperation", b =>
+                {
+                    b.Property<Guid>("ArticleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("MachineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Operation")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("StartAfterPercent")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("TakeGoodFromPrevious")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("ArticleId", "Position");
+
+                    b.HasIndex("MachineId");
+
+                    b.ToTable("ArticleOperation", (string)null);
+                });
+
             modelBuilder.Entity("ContainerShot", b =>
                 {
                     b.Property<Guid>("ContainerId")
@@ -320,6 +352,9 @@ namespace Includis.Data.PostgreSql.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<long?>("ContainerQuantity")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -336,6 +371,9 @@ namespace Includis.Data.PostgreSql.Migrations
                     b.Property<double?>("TargetCycle")
                         .HasColumnType("double precision")
                         .HasColumnName("TargetCycleSec");
+
+                    b.Property<bool>("UsesContainers")
+                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 
@@ -356,10 +394,16 @@ namespace Includis.Data.PostgreSql.Migrations
                     b.Property<DateTimeOffset>("ClosedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("MachineId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Number")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
+
+                    b.Property<DateTimeOffset?>("OpenedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uuid");
@@ -515,6 +559,10 @@ namespace Includis.Data.PostgreSql.Migrations
                     b.Property<double>("MinTransit")
                         .HasColumnType("double precision")
                         .HasColumnName("MinTransitSec");
+
+                    b.Property<double>("MixDuration")
+                        .HasColumnType("double precision")
+                        .HasColumnName("MixDurationSec");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -2065,6 +2113,20 @@ namespace Includis.Data.PostgreSql.Migrations
                         .HasForeignKey("MaterialId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("ArticleOperation", b =>
+                {
+                    b.HasOne("Includis.Core.Domain.Article", null)
+                        .WithMany()
+                        .HasForeignKey("ArticleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Includis.Core.Domain.Machine", null)
+                        .WithMany()
+                        .HasForeignKey("MachineId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("ContainerShot", b =>

@@ -73,6 +73,12 @@ public sealed record FeedPoint(Guid Id, Guid PlantId, string Name, FeedPointKind
 
     /// <summary>Mindestzeit, bis Material von hier an der Maschine ankommt.</summary>
     public TimeSpan MinTransit { get; init; }
+
+    /// <summary>
+    /// Vermischung: so lange nach dem Befüllen mit einer neuen Charge kann die vorherige noch im Material sein
+    /// (Silo: eher Tage, Trichter: eher Stunden). Rückverfolgung bewusst großzügig.
+    /// </summary>
+    public TimeSpan MixDuration { get; init; }
 }
 
 /// <summary>Befüllung: Charge zu einem Zeitpunkt in eine Zuführstelle gefüllt.</summary>
@@ -104,4 +110,10 @@ public sealed record Container(Guid Id, string Number, Guid OrderId, Guid Articl
     public IReadOnlyList<ShotRange> Shots { get; init; } = [];
 
     public Guid? UserId { get; init; }
+
+    /// <summary>Arbeitsplatz, an dem das Gebinde gefüllt wurde.</summary>
+    public Guid? MachineId { get; init; }
+
+    /// <summary>Beginn der Füllung (Abschluss des vorherigen Gebindes bzw. Auftragsbeginn).</summary>
+    public DateTimeOffset? OpenedAt { get; init; }
 }
