@@ -137,8 +137,7 @@ public sealed class InsightService(IncludisData data, KpiService kpis, DowntimeS
             return;
         }
 
-        var top = data.ScrapBookings.All()
-            .Where(b => machineIds.Contains(b.MachineId) && period.Contains(b.Timestamp))
+        var top = data.ScrapBookings.Where(b => machineIds.Contains(b.MachineId) && b.Timestamp >= period.Start && b.Timestamp < period.End)
             .GroupBy(b => b.ReasonId is { } id ? data.ScrapReasons.Get(id)?.Name ?? "ohne Grund" : "ohne Grund")
             .Select(g => (Reason: g.Key, Quantity: g.Sum(b => b.Quantity)))
             .OrderByDescending(x => x.Quantity)

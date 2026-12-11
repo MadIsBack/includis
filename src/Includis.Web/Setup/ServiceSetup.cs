@@ -31,6 +31,9 @@ public sealed class IncludisOptions
     public SmtpOptions Smtp { get; set; } = new();
 
     public AiOptions Ai { get; set; } = new();
+
+    /// <summary>Datenbank: Provider „SqlServer“, „PostgreSql“ oder „Files“ (Übergang) und Verbindung.</summary>
+    public Data.DatabaseOptions Database { get; set; } = new();
 }
 
 /// <summary>Anbindung des KI-Chats (Claude-API von Anthropic).</summary>
@@ -56,7 +59,21 @@ public static class ServiceSetup
 
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(TimeProvider.System);
-        builder.Services.AddSingleton(_ => IncludisDataFactory.Files(dataDirectory));
+        if (options.Database.UsesDatabase)
+        {
+            var contexts = Data.IncludisDatabase.Factory(options.Database.Kind,
+                options.Database.ConnectionString ?? throw new InvalidOperationException("Includis:Database:ConnectionString fehlt."));
+            builder.Services.AddSingleton(contexts);
+            builder.Services.AddSingleton(sp =>
+            {
+                Data.IncludisDatabase.EnsureCreated(contexts);
+                return Data.IncludisDatabase.Data(contexts, sp.GetRequiredService<TimeProvider>());
+            });
+        }
+        else
+        {
+            builder.Services.AddSingleton(_ => IncludisDataFactory.Files(dataDirectory));
+        }
         builder.Services.AddSingleton<IMailSender>(_ => new SmtpMailSender(options.Smtp));
         builder.Services.AddSingleton(_ => new NotifyHttp(new HttpClient()));
         builder.Services.AddSingleton<INotificationTransport, EmailTransport>();

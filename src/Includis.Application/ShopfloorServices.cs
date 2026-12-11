@@ -30,8 +30,7 @@ public sealed class DowntimeService(IncludisData data, OrderService orders, Time
         var machine = data.Machines.Get(machineId) ?? throw new IncludisException("Die Maschine gibt es nicht.");
         var planned = data.CalendarOf(machine).GetPlannedIntervals(period);
         var running = orders.RunningIntervals(machine, period);
-        var assignments = data.DowntimeAssignments.All()
-            .Where(a => a.MachineId == machineId)
+        var assignments = data.DowntimeAssignments.Where(a => a.MachineId == machineId)
             .Select(a => (Interval: new TimeInterval(a.Start, a.End), a.ReasonId))
             .ToList();
 
@@ -81,8 +80,7 @@ public sealed class DowntimeService(IncludisData data, OrderService orders, Time
             throw new IncludisException("Den Stillstandsgrund gibt es nicht.");
         }
 
-        foreach (var old in data.DowntimeAssignments.All()
-                     .Where(a => a.MachineId == machineId && a.Start < stop.End && a.End > stop.Start))
+        foreach (var old in data.DowntimeAssignments.Where(a => a.MachineId == machineId && a.Start < stop.End && a.End > stop.Start))
         {
             data.DowntimeAssignments.Delete(old.Id);
         }

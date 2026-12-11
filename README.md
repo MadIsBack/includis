@@ -10,7 +10,8 @@ Webbasiertes Manufacturing Execution System (MES) in C# / .NET 10. Nachfolger vo
 | `src/Includis.Calendar` | Schichtmodelle, Werkskalender, Produktionstag, Plankapazität (inkl. Sommer-/Winterzeit), speicherbare Kalenderdefinition |
 | `src/Includis.Kpi` | Kennzahlen nach INCLUDIS-Definition: Verfügbarkeit, Leistung, Qualität, OEE, Auslastung, Mengen, Taktzeit; reines C# ohne Datenbank |
 | `src/Includis.Application` | Fachlogik: Aufträge und Terminal-Buchungen, CSV-Import, Stillstände und Gründe, Kennzahlen je Schicht/Tag/Woche/Monat/Auftrag, Live-Status, Werkzeugstandzeiten, Alarme, Anmeldung; Prozessdaten, Aufgaben (BDA-Jobs), Wartung, Energie, Plantafel, ERP-Rückmeldung, Etiketten, Zeichnungen, Stammdaten-Import, Ursachenhinweise |
-| `src/Includis.Infrastructure` | Datenablage (übergangsweise JSON-Dateien, später EF Core), Signalablage je Maschine und Tag, E-Mail-Versand |
+| `src/Includis.Data` | Datenbank über EF Core: SQL Server / Azure SQL, PostgreSQL (SQLite für Tests); Übernahme der JSON-Ablage |
+| `src/Includis.Infrastructure` | Übergangs-Dateiablage (JSON), E-Mail-Versand, Versandwege, Etikettendruck |
 | `src/Includis.Contracts` | Datenobjekte und Schnittstellen zwischen Backend und allen Oberflächen (Web, App, Fremdsysteme) |
 | `src/Includis.Client` | API-Client in C# mit Token-Erneuerung, für Web-Frontend, App und Werkzeuge |
 | `src/Includis.Web.Client` | Web-Frontend in Blazor WebAssembly: läuft im Browser, spricht nur über die API (bisher Maschinenübersicht und Laufzeiten) |
@@ -69,7 +70,7 @@ Im Entwicklungsmodus: Anmeldung `admin` / `admin`, Werkstatt-Terminal mit RFID-C
 | M4: MCP schreibend (Stillstandsgrund, Ausschuss, Aufgaben) mit Schreibschlüssel, Freigabe und Bestätigung | fertig |
 | Edge-Collector: Simulator, Modbus TCP, Puffer bei Netzausfall | fertig |
 | Oberflächentexte Terminal in 6 Sprachen (pl, cs, sv, zh maschinell übersetzt, zu prüfen) | fertig |
-| Datenbank mit EF Core (SQL Server, Oracle, PostgreSQL) | offen, braucht NuGet |
+| Datenbank mit EF Core: SQL Server, PostgreSQL; alle Fachtests laufen gegen PostgreSQL und SQLite grün | fertig (Stufe 1: Tabellen + Signale); Ebenen 2/3 (Abschnitte, Schichtkennzahlen), Migrationen, Partitionierung offen; Oracle offen |
 | OPC UA und Siemens S7 im Edge-Collector | offen, braucht NuGet |
 | SAP-Anbindung, Excel (.xlsx) und PDF-Export | offen, braucht NuGet |
 | Büro-Oberfläche mehrsprachig | offen |

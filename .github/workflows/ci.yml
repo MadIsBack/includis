@@ -35,3 +35,43 @@ jobs:
         with:
           name: testergebnisse-${{ matrix.os }}
           path: "**/TestResults/*.trx"
+
+  database:
+    name: Fachtests gegen ${{ matrix.db }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [postgres, sqlserver, sqlite]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: includis
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Includis-Test-1"
+        ports: ["1433:1433"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Warten auf SQL Server
+        if: matrix.db == 'sqlserver'
+        run: |
+          for i in $(seq 1 30); do (echo > /dev/tcp/localhost/1433) 2>/dev/null && break; sleep 2; done
+          sleep 10
+
+      - name: Fachtests
+        env:
+          INCLUDIS_TEST_DB: ${{ matrix.db }}
+          INCLUDIS_TEST_PG: "Host=localhost;Port=5432;Username=postgres;Password=includis"
+          INCLUDIS_TEST_SQLSERVER: "Server=localhost,1433;User Id=sa;Password=Includis-Test-1;TrustServerCertificate=True"
+        run: dotnet test tests/Includis.Application.Tests --configuration Release

@@ -45,6 +45,15 @@ public sealed class JsonFileRepository<T> : IRepository<T>
         }
     }
 
+    public IReadOnlyList<T> Where(System.Linq.Expressions.Expression<Func<T, bool>> predicate)
+    {
+        var test = predicate.Compile();
+        lock (_lock)
+        {
+            return [.. _items.Values.Where(test)];
+        }
+    }
+
     public T? Get(Guid id)
     {
         lock (_lock)

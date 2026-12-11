@@ -77,8 +77,8 @@ internal sealed class Fixture
 {
     public Fixture()
     {
-        Data = IncludisDataFactory.InMemory();
         Time = new ManualTime(new DateTimeOffset(2026, 12, 10, 6, 0, 0, TimeSpan.Zero));
+        Data = TestDatabase.Create(Time) ?? IncludisDataFactory.InMemory();
         Sender = new CollectingSender();
         Seed.EnsureBaseData(Data, "geheim", demo: false);
 

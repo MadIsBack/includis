@@ -239,8 +239,7 @@ public sealed class ReportService(
             case ReportKind.Orders:
             {
                 var ids = machines.Select(m => m.Id).ToHashSet();
-                var touched = data.OrderEvents.All()
-                    .Where(e => ids.Contains(e.MachineId) && e.Timestamp >= period.Start && e.Timestamp < period.End)
+                var touched = data.OrderEvents.Where(e => ids.Contains(e.MachineId) && e.Timestamp >= period.Start && e.Timestamp < period.End)
                     .Select(e => e.OrderId).Distinct()
                     .Select(id => data.Orders.Get(id)).OfType<ProductionOrder>()
                     .OrderBy(o => o.Number).ToList();
@@ -264,7 +263,7 @@ public sealed class ReportService(
             case ReportKind.Scrap:
             {
                 var ids = machines.Select(m => m.Id).ToHashSet();
-                var bookings = data.ScrapBookings.All().Where(b => ids.Contains(b.MachineId) && period.Contains(b.Timestamp)).ToList();
+                var bookings = data.ScrapBookings.Where(b => ids.Contains(b.MachineId) && b.Timestamp >= period.Start && b.Timestamp < period.End).ToList();
                 var rows = bookings.GroupBy(b => (b.ReasonId, b.MachineId))
                     .Select(g => new[] { g.Key.ReasonId is { } r ? data.ScrapReasons.Get(r)?.Name ?? "?" : "ohne Grund", data.Machines.Get(g.Key.MachineId)?.Number ?? "?", N(g.Sum(b => b.Quantity)) })
                     .OrderByDescending(r => long.Parse(r[2].Replace(".", string.Empty, StringComparison.Ordinal), De))
