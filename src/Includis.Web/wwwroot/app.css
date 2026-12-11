@@ -32,6 +32,7 @@
     --hmi-surface: #f7f7f7;
     --hmi-line: #c8c8c8;
     --hmi-fill: #6e6e6e;
+    --run: #2e7d32;
     /* Raster, Ecken, Schatten */
     --r-s: 4px;
     --r-m: 8px;
@@ -266,10 +267,10 @@ h3, .h6 { font-size: 16px; line-height: 22px; font-weight: 600; margin: 0 0 8px;
 .tile a.stretched { position: absolute; inset: 0; }
 .tile .issues { display: flex; flex-direction: column; gap: 4px; }
 
-/* Zustandsanzeige: Form + Text, Farbe nur bei Abweichung */
+/* Zustandsanzeige: Form + Text; „Läuft“ grün (Festlegung 11.12.), sonst Farbe nur bei Abweichung */
 .state { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; padding: 2px 8px; border-radius: 3px; white-space: nowrap; }
 .state::before { font-size: 11px; line-height: 1; }
-.state.normal { color: #333; background: #dcdcdc; }
+.state.normal { color: #fff; background: var(--run); }
 .state.normal::before { content: "●"; }
 .state.info { color: #333; background: transparent; border: 1px solid #8a8a8a; }
 .state.info::before { content: "○"; }
@@ -294,7 +295,7 @@ h3, .h6 { font-size: 16px; line-height: 22px; font-weight: 600; margin: 0 0 8px;
 
 /* Zeitstrahl der Schicht */
 .timeline { position: relative; height: 14px; background: #d4d4d4; border-radius: 2px; overflow: hidden; display: block; width: 100%; }
-.timeline rect.run { fill: #7a7a7a; }
+.timeline rect.run { fill: var(--run); }
 .timeline rect.planned { fill: #b4b4b4; }
 .timeline rect.stop { fill: #e0b000; }
 .timeline rect.unbooked { fill: var(--danger); }
@@ -402,7 +403,7 @@ h3, .h6 { font-size: 16px; line-height: 22px; font-weight: 600; margin: 0 0 8px;
 .rt-axis span { position: absolute; transform: translateX(-50%); font-size: 12px; color: var(--n-fg3); white-space: nowrap; }
 .rt-label { padding-right: 12px; line-height: 18px; }
 .rt-track { position: relative; height: 36px; background: #d4d4d4; border-radius: 3px; overflow: hidden; }
-.rt-run { position: absolute; top: 0; bottom: 0; background: #6e6e6e; }
+.rt-run { position: absolute; top: 0; bottom: 0; background: var(--run); }
 .rt-off { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, #fff, #fff 3px, #e6e6e6 3px, #e6e6e6 6px); }
 .rt-stop { position: absolute; top: 0; bottom: 0; border: 0; padding: 0; min-width: 4px; cursor: pointer; }
 .rt-stop.unbooked { background: var(--danger); }
