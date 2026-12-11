@@ -231,7 +231,10 @@ public sealed class MasterDataImportService(IncludisData data)
         Require(number, "Nummer");
         var existing = data.Articles.All().FirstOrDefault(a => a.Number == number && a.PlantId == plantId);
         data.Articles.Save(new Article(existing?.Id ?? Guid.NewGuid(), plantId, number, string.IsNullOrEmpty(name) ? existing?.Name ?? number : name,
-            cycle > 0 ? TimeSpan.FromSeconds(cycle) : existing?.TargetCycle));
+            cycle > 0 ? TimeSpan.FromSeconds(cycle) : existing?.TargetCycle)
+        {
+            Materials = existing?.Materials ?? [],
+        });
         return existing is null;
     }
 

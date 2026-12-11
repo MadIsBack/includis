@@ -83,5 +83,11 @@
   "terminal.noOpenOrders": "No open orders",
   "terminal.join": "Join",
   "terminal.invalidQuantity": "Please enter a valid quantity.",
-  "terminal.next": "Up next"
+  "terminal.next": "Up next",
+  "terminal.setupState": "Setup",
+  "terminal.cavities": "Cavities",
+  "terminal.parallel": "Run in parallel",
+  "terminal.addTool": "Add tool",
+  "terminal.apply": "Apply",
+  "terminal.activeOrders": "Active orders"
 }

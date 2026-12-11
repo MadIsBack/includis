@@ -150,6 +150,9 @@ public sealed class KpiCache
             case ProductionBooking b:
                 Invalidate(b.MachineId, b.Timestamp);
                 break;
+            case MachineSetup su:
+                Invalidate(su.MachineId, su.ValidFrom);
+                break;
             case ProductionOrder o:
                 foreach (var g in data.OrderEvents.Where(e => e.OrderId == o.Id).GroupBy(e => e.MachineId))
                 {

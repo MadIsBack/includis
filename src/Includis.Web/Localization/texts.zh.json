@@ -61,5 +61,11 @@
   "terminal.tasks": "待办任务",
   "terminal.taskDone": "完成",
   "terminal.quantities": "数量登记",
-  "terminal.book": "登记"
+  "terminal.book": "登记",
+  "terminal.setupState": "换模状态",
+  "terminal.cavities": "模腔数",
+  "terminal.parallel": "并行生产",
+  "terminal.addTool": "添加模具",
+  "terminal.apply": "应用",
+  "terminal.activeOrders": "进行中的订单"
 }
