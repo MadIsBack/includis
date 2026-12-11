@@ -25,6 +25,31 @@ Im Betrieb (`appsettings.json`, Abschnitt `Includis`):
 | `ApiKeys` | Schlüssel für Edge-Collector, ERP und KI-Assistenten. Lange Zufallswerte verwenden. |
 | `Smtp` | Mailserver für Alarme. |
 
+### Datenbank
+
+INCLUDIS speichert in SQL Server / Azure SQL (Standard) oder PostgreSQL. Ohne Angabe nutzt es übergangsweise die JSON-Dateiablage im `DataDirectory`.
+
+```json
+"Includis": {
+  "Database": {
+    "Provider": "SqlServer",
+    "ConnectionString": "Server=sql01;Database=Includis;Integrated Security=True;TrustServerCertificate=True"
+  }
+}
+```
+
+`Provider`: `SqlServer`, `PostgreSql` oder `Files`. Beim Start legt INCLUDIS fehlende Tabellen an (später über Migrationen je Datenbank). Jeder Speicher ist eine Tabelle mit dem Namen des Typs; Listen und verschachtelte Werte stehen als JSON in einer Textspalte. Rohsignale liegen in der Tabelle `Signal` mit Index auf Arbeitsplatz und Zeit.
+
+Bestehende JSON-Ablage (Entwicklung, Pilot, Vorführdaten) einmalig übernehmen, in eine leere Datenbank:
+
+```bash
+dotnet Includis.Web.dll import-files <Ordner der JSON-Ablage>
+```
+
+Die Datenbank-Einstellungen kommen dabei aus `appsettings.json` bzw. Umgebungsvariablen (`Includis__Database__Provider`, `Includis__Database__ConnectionString`). Gemessen: 3,6 Mio. Signale in rund 2 Minuten (PostgreSQL).
+
+Tests gegen eine echte Datenbank: `INCLUDIS_TEST_DB=postgres` (Verbindung in `INCLUDIS_TEST_PG`), `sqlserver` (`INCLUDIS_TEST_SQLSERVER`) oder `sqlite`, dann `dotnet test tests/Includis.Application.Tests`. Die CI macht das für alle drei.
+
 ### Windows mit IIS
 
 1. Hosting Bundle für .NET 10 installieren.

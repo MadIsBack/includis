@@ -94,10 +94,10 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
         if (manual)
         {
             // Handarbeitsplätze: gemeldete Teile aller Plätze, Soll-Zeit je Stück.
-            var parts = data.ProductionBookings.All().Where(b => b.OrderId == orderId).Sum(b => b.Quantity);
+            var parts = data.ProductionBookings.Where(b => b.OrderId == orderId).Sum(b => b.Quantity);
             quantities = new OrderQuantities(parts, 1, order.TargetCycle / Math.Max(1, order.Multiplier), order.TargetQuantity)
             {
-                BookedScrap = data.ScrapBookings.All().Where(b => b.OrderId == orderId).Sum(b => b.Quantity),
+                BookedScrap = data.ScrapBookings.Where(b => b.OrderId == orderId).Sum(b => b.Quantity),
                 ReportedGood = order.ReportedGood,
             };
         }
@@ -120,7 +120,7 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
 
             quantities = new OrderQuantities(strokes, order.Multiplier, order.TargetCycle, order.TargetQuantity)
             {
-                BookedScrap = data.ScrapBookings.All().Where(b => b.OrderId == orderId).Sum(b => b.Quantity),
+                BookedScrap = data.ScrapBookings.Where(b => b.OrderId == orderId).Sum(b => b.Quantity),
                 ReportedGood = order.ReportedGood,
                 SetupStrokes = setupStrokes,
                 TransferredSetupParts = Math.Min(order.TransferredSetupParts, setupStrokes * order.Multiplier),
@@ -151,15 +151,14 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
         var running = orders.RunningIntervals(machine, period);
         var manual = machine.Kind == WorkplaceKind.Manual;
         var bookings = manual
-            ? data.ProductionBookings.All().Where(b => b.MachineId == machineId && period.Contains(b.Timestamp)).ToList()
+            ? data.ProductionBookings.Where(b => b.MachineId == machineId && b.Timestamp >= period.Start && b.Timestamp < period.End).ToList()
             : [];
 
         var reasons = data.DowntimeReasons.All().ToDictionary(r => r.Id);
         var segments = orders.SegmentsOnMachine(machineId, period);
 
         var setupReason = reasons.Values.FirstOrDefault(r => r.IsSetup);
-        var downtimes = data.DowntimeAssignments.All()
-            .Where(a => a.MachineId == machineId && a.Start < period.End && a.End > period.Start)
+        var downtimes = data.DowntimeAssignments.Where(a => a.MachineId == machineId && a.Start < period.End && a.End > period.Start)
             .Select(a => new DowntimeBooking(new TimeInterval(a.Start, a.End), a.ReasonId))
             .Concat(segments
                 .Where(s => s.Status == OrderStatus.Interrupted && s.ReasonId is not null)
@@ -183,8 +182,7 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
                 continue;
             }
 
-            var scrap = data.ScrapBookings.All()
-                .Where(b => b.OrderId == order.Id && b.MachineId == machineId && period.Contains(b.Timestamp))
+            var scrap = data.ScrapBookings.Where(b => b.OrderId == order.Id && b.MachineId == machineId && b.Timestamp >= period.Start && b.Timestamp < period.End)
                 .Sum(b => b.Quantity);
 
             if (manual)

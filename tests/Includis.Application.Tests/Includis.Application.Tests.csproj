@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Includis.Infrastructure\Includis.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Includis.Data\Includis.Data.csproj" />
   </ItemGroup>
 
 </Project>

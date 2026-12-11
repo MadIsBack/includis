@@ -12,6 +12,13 @@ public interface IRepository<T>
 {
     IReadOnlyList<T> All();
 
+    /// <summary>
+    /// Gefilterte Abfrage. Bei einer Datenbank läuft der Filter in der Datenbank, deshalb nur übersetzbare
+    /// Ausdrücke verwenden (Vergleiche, &&, ||, Contains auf Listen) – keine eigenen Methoden.
+    /// Für große Tabellen (Ereignisse, Buchungen) immer statt <see cref="All"/> verwenden.
+    /// </summary>
+    IReadOnlyList<T> Where(System.Linq.Expressions.Expression<Func<T, bool>> predicate);
+
     T? Get(Guid id);
 
     void Save(T entity);

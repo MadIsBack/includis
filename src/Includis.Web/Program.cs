@@ -6,6 +6,13 @@ using Includis.Web.Setup;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Einmalige Übernahme der JSON-Ablage in die Datenbank: dotnet Includis.Web.dll import-files <Ordner>
+if (args is ["import-files", var importDirectory, ..])
+{
+    DataImport.Run(builder.Configuration, importDirectory);
+    return;
+}
+
 // Als Windows-Dienst bzw. hinter IIS lauffähig; unter Linux als systemd-Dienst oder Container.
 builder.AddIncludis();
 builder.Services.AddRazorComponents()

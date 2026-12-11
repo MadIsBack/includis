@@ -41,8 +41,8 @@ public sealed class ShopfloorBackend(
     {
         var ids = Resolve(selection).Select(m => m.Id).ToHashSet();
         var tree = groups.Tree();
-        var lastWorker = data.OrderEvents.All()
-            .Where(e => e.UserId is not null)
+        var since = time.GetUtcNow().AddDays(-14);
+        var lastWorker = data.OrderEvents.Where(e => e.UserId != null && e.Timestamp >= since)
             .GroupBy(e => e.MachineId)
             .ToDictionary(g => g.Key, g => g.MaxBy(e => e.Timestamp)!);
         IReadOnlyList<OverviewRow> rows = [.. views.All(statuses.All().Where(s => ids.Contains(s.Machine.Id))).Select(v =>

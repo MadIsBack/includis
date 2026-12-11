@@ -13,6 +13,8 @@ public sealed class InMemoryRepository<T> : IRepository<T>
 
     public IReadOnlyList<T> All() => [.. _items.Values];
 
+    public IReadOnlyList<T> Where(System.Linq.Expressions.Expression<Func<T, bool>> predicate) => [.. _items.Values.Where(predicate.Compile())];
+
     public T? Get(Guid id) => _items.GetValueOrDefault(id);
 
     public void Save(T entity) => _items[entity.Id] = entity;

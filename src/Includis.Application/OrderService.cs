@@ -60,16 +60,14 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
 
     /// <summary>Status eines Auftrags an einem Arbeitsplatz (letzter Statuswechsel dort).</summary>
     public OrderStatus WorkplaceStatus(Guid orderId, Guid machineId) =>
-        data.OrderEvents.All()
-            .Where(e => e.OrderId == orderId && e.MachineId == machineId)
+        data.OrderEvents.Where(e => e.OrderId == orderId && e.MachineId == machineId)
             .OrderBy(e => e.Timestamp)
             .Select(e => (OrderStatus?)e.Status)
             .LastOrDefault() ?? OrderStatus.Created;
 
     /// <summary>Arbeitsplätze, an denen der Auftrag gerade aktiv ist (bei Handarbeitsplätzen mehrere).</summary>
     public IReadOnlyList<Guid> ActiveWorkplaces(Guid orderId) =>
-        [.. data.OrderEvents.All()
-            .Where(e => e.OrderId == orderId)
+        [.. data.OrderEvents.Where(e => e.OrderId == orderId)
             .GroupBy(e => e.MachineId)
             .Where(g => ActiveStates.Contains(g.OrderBy(e => e.Timestamp).Last().Status))
             .Select(g => g.Key)];
@@ -212,7 +210,7 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
     {
         var now = time.GetUtcNow();
         var result = new List<OrderSegment>();
-        foreach (var perMachine in data.OrderEvents.All().Where(e => e.OrderId == orderId).GroupBy(e => e.MachineId))
+        foreach (var perMachine in data.OrderEvents.Where(e => e.OrderId == orderId).GroupBy(e => e.MachineId))
         {
             var events = perMachine.OrderBy(e => e.Timestamp).ToList();
             for (var i = 0; i < events.Count; i++)
@@ -237,8 +235,7 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
     /// <summary>Alle Auftragsabschnitte an einem Arbeitsplatz, die den Zeitraum berühren.</summary>
     public IReadOnlyList<OrderSegment> SegmentsOnMachine(Guid machineId, TimeInterval period)
     {
-        var orderIds = data.OrderEvents.All()
-            .Where(e => e.MachineId == machineId && e.Timestamp < period.End)
+        var orderIds = data.OrderEvents.Where(e => e.MachineId == machineId && e.Timestamp < period.End)
             .Select(e => e.OrderId)
             .Distinct();
 
@@ -275,7 +272,7 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
         var now = time.GetUtcNow();
         if (machine.Kind == WorkplaceKind.Manual)
         {
-            var last = data.OrderEvents.All().Where(e => e.MachineId == machine.Id && e.Timestamp <= now).MaxBy(e => e.Timestamp);
+            var last = data.OrderEvents.Where(e => e.MachineId == machine.Id && e.Timestamp <= now).MaxBy(e => e.Timestamp);
             return (last?.Status == OrderStatus.Production, last?.Timestamp);
         }
 
