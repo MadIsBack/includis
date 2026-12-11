@@ -5,9 +5,9 @@
 @inject SpecService Specs
 @inject GroupService Groups
 
-<PageTitle>Fertigungsdaten – INCLUDIS 10.1</PageTitle>
+<PageTitle>Werkzeug-Artikel – INCLUDIS 10.1</PageTitle>
 
-<PageHeader Title="Fertigungsdaten" Description="Soll-Takt, Kavität, Rüstzeit und Prozessvorgaben je Kombination aus Artikel, Werkzeug und Maschine oder Gruppe. Leere Felder gelten für alle. Es gewinnt je Wert die spezifischste Vorgabe: Artikel vor Werkzeug vor Maschine vor Gruppe.">
+<PageHeader Title="Werkzeug-Artikel" Description="Soll-Takt, Kavität, Rüstzeit und Prozessvorgaben je Kombination aus Werkzeug und Artikel, optional nur für eine Maschine oder Gruppe. Leere Felder gelten für alle. Es gewinnt je Wert die spezifischste Vorgabe: Artikel vor Werkzeug vor Maschine vor Gruppe.">
     <Actions>
         <button class="btn btn-primary" @onclick="New"><Icon Name="plus" /> Neue Vorgabe</button>
     </Actions>
@@ -89,7 +89,7 @@
     <div class="surface-header px-3 pt-3"><h2>Vorgaben</h2><span class="caption">@Data.Specs.All().Count Einträge, spezifischste zuerst</span></div>
     @if (Data.Specs.All().Count == 0)
     {
-        <div class="empty"><strong>Noch keine Fertigungsdaten</strong>Ohne Vorgabe gelten Soll-Takt des Artikels, Kavität des Werkzeugs und Grenzen des Messkanals.</div>
+        <div class="empty"><strong>Noch keine Werkzeug-Artikel-Kombinationen</strong>Ohne Vorgabe gelten Soll-Takt des Artikels, Kavität des Werkzeugs und Grenzen des Messkanals.</div>
     }
     else
     {

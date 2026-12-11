@@ -81,7 +81,7 @@ public sealed class DowntimeService(IncludisData data, OrderService orders, Time
 }
 
 /// <summary>Werkzeugstandzeiten.</summary>
-public sealed class ToolLifeService(IncludisData data)
+public sealed class ToolLifeService(IncludisData data, TimeProvider? time = null)
 {
     public ToolLifeStatus Status(Tool tool)
     {
@@ -92,11 +92,24 @@ public sealed class ToolLifeService(IncludisData data)
 
     public IReadOnlyList<ToolLifeStatus> All() => [.. data.Tools.All().Select(Status).OrderByDescending(s => s.Share ?? 0)];
 
-    public void Reset(Guid toolId)
+    /// <summary>Standmenge zurücksetzen (z. B. nach Reparatur oder Überholung). Ein Grund ist Pflicht und wird protokolliert.</summary>
+    public ToolReset Reset(Guid toolId, string reason, Guid? userId)
     {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            throw new IncludisException("Bitte einen Grund angeben.");
+        }
+
         var tool = data.Tools.Get(toolId) ?? throw new IncludisException("Das Werkzeug gibt es nicht.");
+        var entry = new ToolReset(Guid.NewGuid(), tool.Id, (time ?? TimeProvider.System).GetUtcNow(), tool.StrokesSinceReset, reason.Trim()) { UserId = userId };
+        data.ToolResets.Save(entry);
         data.Tools.Save(tool with { StrokesSinceReset = 0 });
+        return entry;
     }
+
+    /// <summary>Bisherige Rücksetzungen eines Werkzeugs, neueste zuerst.</summary>
+    public IReadOnlyList<ToolReset> Resets(Guid toolId) =>
+        [.. data.ToolResets.Where(r => r.ToolId == toolId).OrderByDescending(r => r.Timestamp)];
 }
 
 /// <summary>Nimmt Maschinensignale an, speichert sie und zählt Werkzeughübe.</summary>

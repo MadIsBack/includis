@@ -13,44 +13,75 @@
 }
 
 <section class="surface p-0"><div class="table-wrap">
-<table class="table table-sm align-middle">
-    <thead><tr><th>Anmeldename</th><th>Name</th><th>E-Mail</th><th>Personalnr.</th><th>RFID-Code</th><th>Sprache</th><th>Rollen</th><th>Neues Kennwort</th><th>Aktiv</th><th></th></tr></thead>
+<table class="table table-sm align-middle master">
+    <thead><tr><th>Anmeldename</th><th>Name</th><th>E-Mail</th><th>Personalnr.</th><th>RFID</th><th>Rollen</th><th>Aktiv</th><th></th></tr></thead>
     <tbody>
         @foreach (var u in users)
         {
-            <tr>
-                <td><input class="form-control form-control-sm" @bind="u.Login" /></td>
-                <td><input class="form-control form-control-sm" @bind="u.Name" /></td>
-                <td><input class="form-control form-control-sm" @bind="u.Email" /></td>
-                <td><input class="form-control form-control-sm" @bind="u.Personnel" /></td>
-                <td><input class="form-control form-control-sm" @bind="u.Rfid" /></td>
-                <td><select class="form-select form-select-sm" @bind="u.Language">@foreach (var (lang, langName) in Texts.Languages) { <option value="@lang">@langName</option> }</select></td>
-                <td>
-                    @foreach (var r in Data.Roles.All().OrderBy(r => r.Name))
-                    {
-                        <label class="form-check-label me-2"><input class="form-check-input me-1" type="checkbox" checked="@u.Roles.Contains(r.Id)" @onchange="e => ToggleRole(u, r.Id, (bool)e.Value!)" />@r.Name</label>
-                    }
-                </td>
-                <td><input class="form-control form-control-sm" type="password" autocomplete="new-password" @bind="u.NewPassword" /></td>
-                <td><input class="form-check-input" type="checkbox" @bind="u.Active" /></td>
-                <td><button class="btn btn-sm btn-success" @onclick="() => Save(u)">Speichern</button></td>
+            <tr class="clickable" @onclick="() => Edit(u)">
+                <td><strong>@u.Login</strong></td>
+                <td>@u.Name</td>
+                <td>@u.Email</td>
+                <td>@u.Personnel</td>
+                <td>@(string.IsNullOrEmpty(u.Rfid) ? string.Empty : "✓")</td>
+                <td class="caption">@string.Join(", ", VisibleRoles.Where(r => u.Roles.Contains(r.Id)).Select(r => r.Name))</td>
+                <td>@(u.Active ? "ja" : "nein")</td>
+                <td class="text-end"><button class="btn btn-sm btn-link" @onclick:stopPropagation @onclick="() => Edit(u)">Bearbeiten</button></td>
             </tr>
         }
     </tbody>
 </table>
 </div></section>
-<button class="btn btn-outline-primary" @onclick="() => users.Add(new UserRow { Id = Guid.NewGuid() })">Benutzer hinzufügen</button>
+<button class="btn btn-outline-primary" @onclick="AddUser">Benutzer hinzufügen</button>
+
+@if (editing is { } eu)
+{
+    <Modal Title="@(string.IsNullOrEmpty(eu.Login) ? "Neuer Benutzer" : $"Benutzer {eu.Login}")" OnClose="Cancel">
+        <div class="row g-2">
+            <div class="col-md-4"><label class="form-label">Anmeldename</label><input class="form-control" @bind="eu.Login" /></div>
+            <div class="col-md-8"><label class="form-label">Name</label><input class="form-control" @bind="eu.Name" /></div>
+            <div class="col-md-6"><label class="form-label">E-Mail</label><input class="form-control" type="email" @bind="eu.Email" /></div>
+            <div class="col-md-3"><label class="form-label">Personalnummer</label><input class="form-control" @bind="eu.Personnel" /></div>
+            <div class="col-md-3"><label class="form-label">RFID-Code</label><input class="form-control" @bind="eu.Rfid" /></div>
+            <div class="col-md-4"><label class="form-label">Sprache</label><select class="form-select" @bind="eu.Language">@foreach (var (lang, langName) in Texts.Languages) { <option value="@lang">@langName</option> }</select></div>
+            <div class="col-md-4"><label class="form-label">Neues Kennwort</label><input class="form-control" type="password" autocomplete="new-password" placeholder="leer = unverändert" @bind="eu.NewPassword" /></div>
+            <div class="col-md-4 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" id="active" @bind="eu.Active" /><label class="form-check-label" for="active">Aktiv</label></div></div>
+            <div class="col-12"><label class="form-label">Rollen</label>
+                <div class="d-flex flex-wrap gap-3">
+                    @foreach (var r in VisibleRoles)
+                    {
+                        <label class="form-check-label"><input class="form-check-input me-1" type="checkbox" checked="@eu.Roles.Contains(r.Id)" @onchange="e => ToggleRole(eu, r.Id, (bool)e.Value!)" />@r.Name</label>
+                    }
+                </div>
+            </div>
+        </div>
+        <EditButtons OnSave="() => Save(eu)" OnCancel="Cancel" />
+    </Modal>
+}
 
 <h2 class="h5 mt-4">Rollen und Tätigkeiten</h2>
+<div class="d-flex gap-2 mb-2" style="max-width: 520px">
+    <input class="form-control" placeholder="Name der neuen Rolle, z. B. Qualitätssicherung" @bind="newRole" @bind:event="oninput" />
+    <button class="btn btn-outline-primary text-nowrap" disabled="@string.IsNullOrWhiteSpace(newRole)" @onclick="AddRole">Neue Rolle</button>
+</div>
 <section class="surface p-0"><div class="table-wrap">
 <table class="table table-sm">
-    <thead><tr><th>Tätigkeit</th>@foreach (var r in Data.Roles.All().OrderBy(r => r.Name)) { <th>@r.Name</th> }</tr></thead>
+    <thead><tr><th>Tätigkeit</th>@foreach (var r in VisibleRoles)
+        {
+            <th class="text-center">
+                @r.Name
+                @if (!IsBuiltIn(r) && !Data.RoleAssignments.All().Any(a => a.RoleId == r.Id))
+                {
+                    <button class="btn btn-sm btn-link text-danger p-0 ms-1" title="Rolle löschen (keinem Benutzer zugeordnet)" @onclick="() => DeleteRole(r)">✕</button>
+                }
+            </th>
+        }</tr></thead>
     <tbody>
         @foreach (var a in Activities.All)
         {
             <tr>
                 <td title="@a">@Activities.DisplayName(a)</td>
-                @foreach (var r in Data.Roles.All().OrderBy(r => r.Name))
+                @foreach (var r in VisibleRoles)
                 {
                     <td class="text-center"><input class="form-check-input" type="checkbox" checked="@r.Activities.Contains(a)" @onchange="e => ToggleActivity(r, a, (bool)e.Value!)" /></td>
                 }
@@ -76,14 +107,74 @@
         public HashSet<Guid> Roles { get; set; } = [];
     }
 
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private bool isVendor;
+
+    /// <summary>Rollen mit Anbieter-Einrichtung sieht und vergibt nur der Anbieter.</summary>
+    private IEnumerable<Role> VisibleRoles => Data.Roles.All().Where(r => isVendor || !r.Activities.Contains(Activities.VendorSetup)).OrderBy(r => r.Name);
+
     private List<UserRow> users = [];
+    private UserRow? editing;
+    private string newRole = string.Empty;
+
+    private static bool IsBuiltIn(Role r) => r.Name is "Administrator" or "Anbieter";
+
+    private void Edit(UserRow u)
+    {
+        Load();
+        editing = users.FirstOrDefault(x => x.Id == u.Id) ?? u;
+        message = null;
+    }
+
+    private void AddUser()
+    {
+        Load();
+        editing = new UserRow { Id = Guid.NewGuid() };
+    }
+
+    private void Cancel()
+    {
+        editing = null;
+        Load();
+    }
+
+    private void AddRole()
+    {
+        var name = newRole.Trim();
+        if (Data.Roles.All().Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            Show($"Die Rolle „{name}“ gibt es schon.", true);
+            return;
+        }
+
+        Data.Roles.Save(new Role(Guid.NewGuid(), name, []));
+        newRole = string.Empty;
+        Show($"Rolle „{name}“ angelegt. Tätigkeiten unten ankreuzen.");
+    }
+
+    private void DeleteRole(Role role)
+    {
+        Data.Roles.Delete(role.Id);
+        Show($"Rolle „{role.Name}“ gelöscht.");
+    }
     private string? message;
     private bool isError;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
+        isVendor = (await AuthState).User.HasClaim(ClaimNames.Activity, Activities.VendorSetup);
+        Load();
+    }
+
+    private void Load()
+    {
+        var vendorRoles = Data.Roles.All().Where(r => r.Activities.Contains(Activities.VendorSetup)).Select(r => r.Id).ToHashSet();
         var assignments = Data.RoleAssignments.All();
-        users = [.. Data.Users.All().OrderBy(u => u.Login).Select(u => new UserRow
+        users = [.. Data.Users.All().OrderBy(u => u.Login)
+            .Where(u => isVendor || !assignments.Any(a => a.UserId == u.Id && vendorRoles.Contains(a.RoleId)))
+            .Select(u => new UserRow
         {
             Id = u.Id, Login = u.Login, Name = u.DisplayName, Email = u.Email, Rfid = u.RfidCode, Personnel = u.PersonnelNumber, Language = u.Language, Active = u.IsActive,
             Roles = [.. assignments.Where(a => a.UserId == u.Id).Select(a => a.RoleId)],
@@ -165,7 +256,9 @@
             Data.RoleAssignments.Save(new RoleAssignment(Guid.NewGuid(), u.Id, roleId, []));
         }
 
+        editing = null;
         Show("Gespeichert.");
+        Load();
     }
 
     private void Show(string text, bool error = false)

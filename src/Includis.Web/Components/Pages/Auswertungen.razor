@@ -52,6 +52,11 @@
     <div class="alert alert-warning mb-3">@message</div>
 }
 
+@if (loading)
+{
+    <div class="d-flex align-items-center gap-2 mb-3 caption"><span class="spinner-border spinner-border-sm" role="status"></span> @(total is null ? "Kennzahlen werden berechnet …" : "Ursachen, Stillstände und Vergleich werden berechnet …")</div>
+}
+
 @if (total is not null)
 {
     <div class="kpis">
@@ -249,17 +254,24 @@
         {
             selection = MachineNumber;
         }
-
-        Calculate();
     }
 
-    private void SelectMachine(string number)
+    // Die Seite erscheint sofort; gerechnet wird danach im Hintergrund, Ergebnis für Ergebnis.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Calculate();
+        }
+    }
+
+    private Task SelectMachine(string number)
     {
         selection = number;
-        Calculate();
+        return Calculate();
     }
 
-    private void SetPreset(string key)
+    private Task SetPreset(string key)
     {
         preset = key;
         (from, to, split) = key switch
@@ -269,13 +281,13 @@
             "30" => (DateTime.Today.AddDays(-29), DateTime.Today, "Day"),
             _ => (DateTime.Today.AddDays(-6), DateTime.Today, "Day"),
         };
-        Calculate();
+        return Calculate();
     }
 
-    private void Custom()
+    private Task Custom()
     {
         preset = string.Empty;
-        Calculate();
+        return Calculate();
     }
 
     private TimeInterval Period(Machine m)
@@ -292,8 +304,12 @@
         return new TimeInterval(At(from), end > At(from) ? end : At(from));
     }
 
-    private void Calculate()
+    private int run;
+    private bool loading;
+
+    private async Task Calculate()
     {
+        var my = ++run;
         message = null;
         var machines = SelectedMachines;
         rows = [];
@@ -314,36 +330,73 @@
             return;
         }
 
+        loading = true;
+        StateHasChanged();
         var ids = machines.Select(m => m.Id).ToList();
-        rows = split == "Shift"
-            ? [.. Kpis.ByShift(machines[0].Id, period)]
-            : [.. Kpis.ByPeriod(ids, period, Enum.Parse<Granularity>(split))];
+        var granularity = split;
+        var newRows = await Task.Run(() => granularity == "Shift"
+            ? Kpis.ByShift(machines[0].Id, period).ToList()
+            : Kpis.ByPeriod(ids, period, Enum.Parse<Granularity>(granularity)).ToList());
+        if (my != run)
+        {
+            return; // inzwischen neue Auswahl
+        }
+
+        rows = newRows;
         if (rows.Count == 0)
         {
+            loading = false;
             message = "Für diesen Zeitraum liegen noch keine Daten vor.";
+            StateHasChanged();
             return;
         }
 
         total = KpiAggregate.Combine([.. rows.Select(r => r.Result)]);
+        StateHasChanged();
+
         var effective = new TimeInterval(period.Start, rows[^1].Period.End);
         var prevPeriod = new TimeInterval(effective.Start - effective.Duration, effective.Start);
-        previous = Kpis.Calculate(ids, prevPeriod);
-        if (previous.ActualRunTime == TimeSpan.Zero)
+        var prev = await Task.Run(() => Kpis.Calculate(ids, prevPeriod));
+        if (my != run)
         {
-            previous = null;
+            return;
         }
 
-        insights = InsightsService.Analyze(ids, effective);
-        pareto = [.. machines
+        previous = prev.ActualRunTime == TimeSpan.Zero ? null : prev;
+        StateHasChanged();
+
+        var newPareto = await Task.Run(() => machines
             .SelectMany(m => Downtimes.Stops(m.Id, effective))
             .Where(s => !s.IsShortStop)
             .GroupBy(s => s.Reason?.Name ?? "ohne Grund")
             .Select(g => new ParetoRow(g.Key, g.First().Reason?.Status == DowntimeStatus.Planned ? "geplant" : "ungeplant", g.Count(), g.Aggregate(TimeSpan.Zero, (a, s) => a + s.Interval.Duration)))
-            .OrderByDescending(p => p.Duration)];
+            .OrderByDescending(p => p.Duration)
+            .ToList());
+        if (my != run)
+        {
+            return;
+        }
+
+        pareto = newPareto;
         if (machines.Count > 1)
         {
-            machineRows = [.. machines.Select(m => (m, Kpis.Calculate(m.Id, effective))).OrderByDescending(x => x.Item2.Oee ?? -1)];
+            machineRows = await Task.Run(() => machines.Select(m => (m, Kpis.Calculate(m.Id, effective))).OrderByDescending(x => x.Item2.Oee ?? -1).ToList());
+            if (my != run)
+            {
+                return;
+            }
         }
+
+        StateHasChanged();
+        var newInsights = await Task.Run(() => InsightsService.Analyze(ids, effective));
+        if (my != run)
+        {
+            return;
+        }
+
+        insights = newInsights;
+        loading = false;
+        StateHasChanged();
     }
 
     private static string Pct(double v, double max) =>

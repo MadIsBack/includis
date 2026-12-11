@@ -437,3 +437,11 @@ h3, .h6 { font-size: 16px; line-height: 22px; font-weight: 600; margin: 0 0 8px;
 table.master tr.clickable { cursor: pointer; }
 table.master tr.clickable:hover td { background: #f3f6f9; }
 table.master tr.edit-row > td { background: #f7f9fb; border-left: 3px solid var(--bs-primary, #0d6efd); padding: 16px; }
+
+/* Bearbeitungsfenster */
+.modal-backdrop-includis { position: fixed; inset: 0; background: rgba(20, 30, 40, .45); z-index: 1050; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; overflow-y: auto; }
+.modal-panel { background: #fff; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.25); width: 100%; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid #e3e6ea; }
+.modal-head h2 { font-size: 18px; margin: 0; }
+.modal-body-includis { padding: 20px; }
+table.master tr.edit-row > td { padding: 0; border: 0; background: none; }

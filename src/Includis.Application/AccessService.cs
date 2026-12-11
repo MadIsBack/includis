@@ -65,7 +65,7 @@ public sealed class AccessService(IncludisData data)
 public static class Seed
 {
     /// <summary>Grunddaten und Administrator. Gibt das Startkennwort zurück, wenn ein Administrator angelegt wurde.</summary>
-    public static string? EnsureBaseData(IncludisData data, string? adminPassword, bool demo)
+    public static string? EnsureBaseData(IncludisData data, string? adminPassword, bool demo, string? servicePassword = null)
     {
         string? createdPassword = null;
         if (data.Plants.All().Count == 0)
@@ -134,6 +134,29 @@ public static class Seed
             data.Users.Save(admin);
             var adminRole = data.Roles.All().First(r => r.Name == "Administrator");
             data.RoleAssignments.Save(new RoleAssignment(Guid.NewGuid(), admin.Id, adminRole.Id, []));
+        }
+
+        // Anbieter-Zugang: Rolle „Anbieter“ (alle Tätigkeiten und Einrichtung), Benutzer „service“ nur mit Kennwort aus der Konfiguration.
+        var vendorRole = data.Roles.All().FirstOrDefault(r => r.Name == "Anbieter");
+        if (vendorRole is null || Activities.AllWithVendor.Except(vendorRole.Activities).Any())
+        {
+            vendorRole = new Role(vendorRole?.Id ?? Guid.NewGuid(), "Anbieter", [.. Activities.AllWithVendor]);
+            data.Roles.Save(vendorRole);
+        }
+
+        if (!string.IsNullOrWhiteSpace(servicePassword))
+        {
+            var service = data.Users.All().FirstOrDefault(u => u.Login == "service");
+            if (service is null)
+            {
+                service = new User(Guid.NewGuid(), "service", "Service (Anbieter)") { PasswordHash = PasswordHasher.Hash(servicePassword) };
+                data.Users.Save(service);
+                data.RoleAssignments.Save(new RoleAssignment(Guid.NewGuid(), service.Id, vendorRole.Id, []));
+            }
+            else if (!PasswordHasher.Verify(servicePassword, service.PasswordHash ?? string.Empty))
+            {
+                data.Users.Save(service with { PasswordHash = PasswordHasher.Hash(servicePassword) });
+            }
         }
 
         if (demo && data.Machines.All().Count == 0)

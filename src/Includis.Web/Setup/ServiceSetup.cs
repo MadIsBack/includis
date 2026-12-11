@@ -19,6 +19,9 @@ public sealed class IncludisOptions
     /// <summary>Startkennwort für „admin“ beim ersten Start; leer = zufällig, wird ins Log geschrieben.</summary>
     public string? AdminPassword { get; set; }
 
+    /// <summary>Kennwort des Anbieter-Benutzers „service“ (Einrichtung: Arbeitsplätze, Kanäle, Import). Leer = kein Anbieter-Zugang.</summary>
+    public string? ServicePassword { get; set; }
+
     /// <summary>Beispieldaten anlegen (zwei Maschinen, Auftrag, Werker mit RFID 0001).</summary>
     public bool DemoData { get; set; }
 
@@ -161,7 +164,7 @@ public static class ServiceSetup
             });
         builder.Services.AddAuthorization(o =>
         {
-            foreach (var activity in Activities.All)
+            foreach (var activity in Activities.AllWithVendor)
             {
                 o.AddPolicy(activity, p => p.RequireClaim(ClaimNames.Activity, activity));
             }
@@ -189,7 +192,7 @@ public static class ServiceSetup
     {
         var options = app.Services.GetRequiredService<IncludisOptions>();
         var data = app.Services.GetRequiredService<IncludisData>();
-        var password = Seed.EnsureBaseData(data, options.AdminPassword, options.DemoData);
+        var password = Seed.EnsureBaseData(data, options.AdminPassword, options.DemoData, options.ServicePassword);
 
         // Beim Start verdrahten: beendete Aufträge ans ERP melden und benachrichtigen, ERP-Fehler melden.
         var erp = app.Services.GetRequiredService<ErpFeedbackService>();

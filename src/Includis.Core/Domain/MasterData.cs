@@ -83,6 +83,12 @@ public sealed record Tool(Guid Id, Guid PlantId, string Number, string Name, int
     public long StrokesSinceReset { get; init; }
 }
 
+/// <summary>Zurücksetzen der Standmenge eines Werkzeugs (z. B. nach Reparatur oder Überholung) mit Grund.</summary>
+public sealed record ToolReset(Guid Id, Guid ToolId, DateTimeOffset Timestamp, long StrokesBefore, string Reason) : IEntity
+{
+    public Guid? UserId { get; init; }
+}
+
 /// <summary>Kavitäten eines Werkzeugs für einen Artikel: möglich und aktuell laufend (aktuell ≤ möglich).</summary>
 public sealed record ToolCavity(Guid ArticleId, int MaxCavities, int ActiveCavities);
 

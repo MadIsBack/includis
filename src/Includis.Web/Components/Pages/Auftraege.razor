@@ -28,15 +28,18 @@
     @if (canEdit)
     {
         <button class="btn btn-primary" @onclick="() => editing = NewOrder()">Neuer Auftrag</button>
-        <label class="btn btn-outline-secondary mb-0">
-            CSV importieren <InputFile OnChange="Import" accept=".csv,.txt" class="d-none" />
-        </label>
+        @if (isVendor)
+        {
+            <label class="btn btn-outline-secondary mb-0">
+                CSV importieren <InputFile OnChange="Import" accept=".csv,.txt" class="d-none" />
+            </label>
+        }
     }
 </div>
 
 @if (editing is not null)
 {
-    <div class="card p-3 mb-3">
+    <Modal Title="@(string.IsNullOrEmpty(editing.Number) ? "Neuer Auftrag" : $"Auftrag {editing.Number}")" OnClose="() => editing = null">
         <div class="row g-2">
             <div class="col-md-2"><label class="form-label">Auftrag</label><input class="form-control" @bind="editNumber" /></div>
             <div class="col-md-1"><label class="form-label">AG</label><input class="form-control" @bind="editOperation" /></div>
@@ -54,8 +57,8 @@
                     @foreach (var t in Data.Tools.All().OrderBy(t => t.Number)) { <option value="@t.Id">@t.Number · @t.Name (×@t.Multiplier)</option> }
                 </select></div>
             <div class="col-md-2"><label class="form-label">Sollmenge</label><input class="form-control" type="number" @bind="editQuantity" /></div>
-            <div class="col-md-2"><label class="form-label">Soll-Takt [s]</label><input class="form-control" placeholder="aus Fertigungsdaten" @bind="editCycle" /></div>
-            <div class="col-md-2"><label class="form-label">Multiplikator</label><input class="form-control" type="number" min="0" title="0 = aus Fertigungsdaten" @bind="editMultiplier" /></div>
+            <div class="col-md-2"><label class="form-label">Soll-Takt [s]</label><input class="form-control" placeholder="aus Werkzeug-Artikel" @bind="editCycle" /></div>
+            <div class="col-md-2"><label class="form-label">Multiplikator</label><input class="form-control" type="number" min="0" title="0 = aus Werkzeug-Artikel" @bind="editMultiplier" /></div>
             <div class="col-md-3"><label class="form-label">Termin</label><input class="form-control" type="date" @bind="editDue" /></div>
             <div class="col-md-3"><label class="form-label">Fertigungsverbund</label>
                 <input class="form-control" list="verbuende" placeholder="leer = läuft allein" title="Aufträge mit gleichem Verbund laufen an derselben Maschine zusammen (z. B. linkes und rechtes Teil)" @bind="editGroup" />
@@ -74,8 +77,8 @@
             var cyc = string.IsNullOrWhiteSpace(editCycle) ? spec?.TargetCycle ?? TimeSpan.Zero : TimeSpan.FromSeconds(Fmt.ParseDouble(editCycle));
             var mult = editMultiplier >= 1 ? editMultiplier : spec?.Multiplier ?? 1;
         }
-        <div class="form-text">Leer bzw. 0 = aus den Fertigungsdaten (hier: Takt @(spec?.TargetCycle is { } sc ? Fmt.Dec(sc.TotalSeconds, "0.##") + " s" : "–"), Kavität @(spec?.Multiplier ?? 1)). Solllaufzeit = Sollmenge × Soll-Takt / Multiplikator = @Fmt.Hours(QuantityCalculator.TargetRunTime(editQuantity, cyc, Math.Max(1, mult)))</div>
-    </div>
+        <div class="form-text">Leer bzw. 0 = aus Werkzeug-Artikel (hier: Takt @(spec?.TargetCycle is { } sc ? Fmt.Dec(sc.TotalSeconds, "0.##") + " s" : "–"), Kavität @(spec?.Multiplier ?? 1)). Solllaufzeit = Sollmenge × Soll-Takt / Multiplikator = @Fmt.Hours(QuantityCalculator.TargetRunTime(editQuantity, cyc, Math.Max(1, mult)))</div>
+    </Modal>
 }
 
 <section class="surface p-0"><div class="table-wrap">
@@ -131,7 +134,10 @@
 </table>
 </div></section>
 
+@if (isVendor)
+{
 <p class="form-text">CSV-Import: erste Zeile Spaltennamen. Pflicht: Auftrag, Artikel, Maschine, Sollmenge, Solltakt (Sekunden je Takt). Optional: Arbeitsgang, Multiplikator, Werkzeug, Termin. Trennzeichen Semikolon oder Komma.</p>
+}
 
 @code {
     [CascadingParameter]
@@ -148,6 +154,7 @@
     private Guid editArticle;
     private Guid editMachine;
     private Guid editTool;
+    private bool isVendor;
     private long editQuantity;
     private string editCycle = "10";
     private int editMultiplier = 1;
@@ -171,6 +178,7 @@
     {
         var user = (await AuthState).User;
         canEdit = user.HasClaim(ClaimNames.Activity, Activities.OrderEdit);
+        isVendor = user.HasClaim(ClaimNames.Activity, Activities.VendorSetup);
     }
 
     private ProductionOrder NewOrder()
@@ -224,7 +232,7 @@
                 MachineId = machine.Id,
                 ToolId = editTool == Guid.Empty ? null : editTool,
                 TargetQuantity = editQuantity,
-                // Leer gelassene Werte (0) kommen aus den Fertigungsdaten.
+                // Leer gelassene Werte (0) kommen aus Werkzeug-Artikel.
                 TargetCycle = string.IsNullOrWhiteSpace(editCycle) ? TimeSpan.Zero : TimeSpan.FromSeconds(Fmt.ParseDouble(editCycle)),
                 Multiplier = editMultiplier,
                 DueDate = editDue is { } d ? new DateTimeOffset(d) : null,

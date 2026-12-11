@@ -187,6 +187,7 @@ public sealed class IncludisDbContext(DbContextOptions<IncludisDbContext> option
         Fk<LotFilling, FeedPoint>(nameof(LotFilling.FeedPointId));
         Fk<MaterialState, Machine>(nameof(MaterialState.MachineId));
         Fk<MachineSetup, Machine>(nameof(MachineSetup.MachineId));
+        Fk<ToolReset, Tool>(nameof(ToolReset.ToolId));
         Fk<MachineMode, Machine>(nameof(MachineMode.MachineId));
         Fk<MachineMode, ProductionOrder>(nameof(MachineMode.OrderId));
         Fk<MachineMode, DowntimeReason>(nameof(MachineMode.ReasonId));

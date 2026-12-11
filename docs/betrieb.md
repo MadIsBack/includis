@@ -21,6 +21,7 @@ Im Betrieb (`appsettings.json`, Abschnitt `Includis`):
 | --- | --- |
 | `DataDirectory` | Ordner der Datenablage. Übergangsweise JSON-Dateien; wird durch SQL Server / Oracle / PostgreSQL (EF Core) ersetzt. |
 | `AdminPassword` | Startkennwort für `admin` beim ersten Start. Leer: zufälliges Kennwort, steht einmalig im Log. |
+| `ServicePassword` | Kennwort des Anbieter-Benutzers `service` (Rolle „Anbieter“, Recht „Einrichtung (Anbieter)“): Arbeitsplätze anlegen, Signalquellen, Messkanäle, Datenimport. Leer = kein Anbieter-Zugang. Kundenrollen, auch „Administrator“, bekommen dieses Recht nie; Rolle und Benutzer sind für Kunden unsichtbar. |
 | `DemoData` | Beispieldaten anlegen. |
 | `ApiKeys` | Schlüssel für Edge-Collector, ERP und KI-Assistenten. Lange Zufallswerte verwenden. |
 | `Smtp` | Mailserver für Alarme. |

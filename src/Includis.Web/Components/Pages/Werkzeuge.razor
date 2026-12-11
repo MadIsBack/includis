@@ -2,10 +2,16 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @inject ToolLifeService ToolLife
+@inject IncludisData Data
 
 <PageTitle>Werkzeuge – INCLUDIS 10.1</PageTitle>
 
-<PageHeader Title="Werkzeuge" Description="Hübe seit dem letzten Werkzeugwechsel. Gezählt wird jeder Hub an der Maschine, auf der ein Auftrag mit diesem Werkzeug aktiv ist." />
+<PageHeader Title="Werkzeuge" Description="Hübe seit dem letzten Zurücksetzen der Standmenge (z. B. nach Reparatur oder Überholung). Gezählt wird jeder Hub an der Maschine, auf der das Werkzeug gerüstet ist." />
+
+@if (message is not null)
+{
+    <div class="alert alert-@(isError ? "danger" : "success") py-2">@message</div>
+}
 
 <section class="surface p-0"><div class="table-wrap">
 <table class="table table-sm align-middle">
@@ -29,7 +35,7 @@
                 <td class="text-end">
                     @if (canReset)
                     {
-                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => ToolLife.Reset(t.Tool.Id)">Werkzeugwechsel</button>
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => { resetting = t.Tool; reason = string.Empty; }">Standmenge zurücksetzen</button>
                     }
                 </td>
             </tr>
@@ -38,12 +44,63 @@
 </table>
 </div></section>
 
+@if (resetting is { } tool)
+{
+    <Modal Title="@($"Standmenge zurücksetzen – {tool.Number}")" Width="640px" OnClose="() => resetting = null">
+        <p>Werkzeug <strong>@tool.Number</strong> (@tool.Name) steht bei <strong>@Fmt.Number(tool.StrokesSinceReset)</strong> Hüben. Nach dem Zurücksetzen beginnt die Zählung bei 0.</p>
+        <label class="form-label">Grund (Pflicht)</label>
+        <textarea class="form-control" rows="3" placeholder="z. B. Reparatur nach Werkzeugbruch, Schneiden nachgeschliffen" @bind="reason" @bind:event="oninput"></textarea>
+        <div class="d-flex gap-2 mt-3">
+            <button class="btn btn-danger" disabled="@string.IsNullOrWhiteSpace(reason)" @onclick="Reset">Zurücksetzen</button>
+            <button class="btn btn-link" @onclick="() => resetting = null">Abbrechen</button>
+        </div>
+        @if (ToolLife.Resets(tool.Id) is { Count: > 0 } history)
+        {
+            <h3 class="h6 mt-4">Bisherige Rücksetzungen</h3>
+            <table class="table table-sm">
+                <thead><tr><th>Zeitpunkt</th><th class="num">Hübe davor</th><th>Grund</th><th>Von</th></tr></thead>
+                <tbody>
+                    @foreach (var h in history.Take(10))
+                    {
+                        <tr><td>@Fmt.Local(h.Timestamp)</td><td class="num">@Fmt.Number(h.StrokesBefore)</td><td>@h.Reason</td><td>@(h.UserId is { } uid ? Data.Users.Get(uid)?.DisplayName : string.Empty)</td></tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </Modal>
+}
+
 @code {
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private bool canReset;
+    private Guid? userId;
+    private Tool? resetting;
+    private string reason = string.Empty;
+    private string? message;
+    private bool isError;
 
-    protected override async Task OnInitializedAsync() =>
-        canReset = (await AuthState).User.HasClaim(ClaimNames.Activity, Activities.ToolReset);
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        canReset = user.HasClaim(ClaimNames.Activity, Activities.ToolReset);
+        userId = Guid.TryParse(user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : null;
+    }
+
+    private void Reset()
+    {
+        try
+        {
+            ToolLife.Reset(resetting!.Id, reason, userId);
+            message = $"Standmenge von {resetting.Number} zurückgesetzt.";
+            isError = false;
+            resetting = null;
+        }
+        catch (IncludisException ex)
+        {
+            message = ex.Message;
+            isError = true;
+        }
+    }
 }

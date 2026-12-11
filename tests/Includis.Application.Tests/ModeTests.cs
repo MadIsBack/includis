@@ -138,3 +138,21 @@ public class ModeTests
         Assert.Equal(150 * 2, k.SamplingParts);
     }
 }
+
+public class ToolResetTests
+{
+    [Fact]
+    public void Standmenge_zuruecksetzen_nur_mit_Grund_und_wird_protokolliert()
+    {
+        var f = new Fixture();
+        f.Data.Tools.Save(f.Tool with { StrokesSinceReset = 1234 });
+        var service = new ToolLifeService(f.Data, f.Time);
+
+        Assert.Throws<IncludisException>(() => service.Reset(f.Tool.Id, " ", null));
+        var entry = service.Reset(f.Tool.Id, "Reparatur nach Werkzeugbruch", null);
+
+        Assert.Equal(0, f.Data.Tools.Get(f.Tool.Id)!.StrokesSinceReset);
+        Assert.Equal(1234, entry.StrokesBefore);
+        Assert.Single(service.Resets(f.Tool.Id));
+    }
+}
