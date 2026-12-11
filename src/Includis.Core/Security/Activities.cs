@@ -23,6 +23,12 @@ public static class Activities
     public const string MaterialReceive = "material.vereinnahmen";
     public const string MaterialRelease = "material.freigeben";
 
+    /// <summary>
+    /// Einrichtung durch den Anbieter: Arbeitsplätze anlegen, Messkanäle, Datenimport. Gehört nicht zu <see cref="All"/>,
+    /// damit Kundenrollen (auch „Administrator“) es nicht bekommen.
+    /// </summary>
+    public const string VendorSetup = "anbieter.einrichtung";
+
     /// <summary>Anzeigename einer Tätigkeit in der Oberfläche.</summary>
     public static string DisplayName(string activity) => activity switch
     {
@@ -39,7 +45,8 @@ public static class Activities
         ReportsView => "Auswertungen ansehen",
         UsersManage => "Benutzer verwalten",
         SettingsEdit => "Einstellungen bearbeiten",
-        ToolReset => "Werkzeugwechsel buchen",
+        ToolReset => "Standmenge von Werkzeugen zurücksetzen",
+        VendorSetup => "Einrichtung (Anbieter)",
         MaterialReceive => "Materiallieferungen buchen",
         MaterialRelease => "Chargen sperren und freigeben",
         _ => activity,
@@ -50,6 +57,9 @@ public static class Activities
         OrderSetup, OrderStart, OrderInterrupt, OrderFinish, OrderEdit, OrderImport, ScrapBook, DowntimeBook,
         MasterDataEdit, CalendarEdit, ReportsView, UsersManage, SettingsEdit, ToolReset, MaterialReceive, MaterialRelease,
     ];
+
+    /// <summary>Alle Tätigkeiten einschließlich der Einrichtung durch den Anbieter.</summary>
+    public static IReadOnlyList<string> AllWithVendor { get; } = [.. All, VendorSetup];
 }
 
 /// <summary>Rolle mit einer Menge von Tätigkeiten.</summary>

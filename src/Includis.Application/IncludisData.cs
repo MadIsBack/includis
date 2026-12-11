@@ -103,6 +103,8 @@ public sealed class IncludisData(IRepositoryFactory repositories, ISignalStore s
 
     public IRepository<Tool> Tools { get; } = changes.Observe(repositories.For<Tool>());
 
+    public IRepository<ToolReset> ToolResets { get; } = changes.Observe(repositories.For<ToolReset>());
+
     public IRepository<Article> Articles { get; } = changes.Observe(repositories.For<Article>());
 
     public IRepository<DowntimeReason> DowntimeReasons { get; } = changes.Observe(repositories.For<DowntimeReason>());

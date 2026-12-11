@@ -1486,6 +1486,34 @@ namespace Includis.Data.SqlServer.Migrations
                     b.ToTable("Tool", (string)null);
                 });
 
+            modelBuilder.Entity("Includis.Core.Domain.ToolReset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("StrokesBefore")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("Timestamp")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ToolId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ToolId");
+
+                    b.ToTable("ToolReset", (string)null);
+                });
+
             modelBuilder.Entity("Includis.Core.Domain.WorkDocument", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2434,6 +2462,15 @@ namespace Includis.Data.SqlServer.Migrations
                     b.HasOne("Includis.Core.Domain.Plant", null)
                         .WithMany()
                         .HasForeignKey("PlantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Includis.Core.Domain.ToolReset", b =>
+                {
+                    b.HasOne("Includis.Core.Domain.Tool", null)
+                        .WithMany()
+                        .HasForeignKey("ToolId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

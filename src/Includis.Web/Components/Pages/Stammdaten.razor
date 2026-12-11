@@ -7,7 +7,7 @@
 <PageTitle>Stammdaten – INCLUDIS 10.1</PageTitle>
 
 <PageHeader Title="Arbeitsplätze und Artikel" Description="Werke, Maschinen und Handarbeitsplätze, Werkzeuge, Artikel sowie Stillstands- und Ausschussgründe je Maschine oder Gruppe. Änderungen gelten sofort.">
-    <Actions><a class="btn btn-outline-secondary" href="stammdaten/gruppen">Gruppen</a><a class="btn btn-outline-secondary" href="stammdaten/fertigungsdaten">Fertigungsdaten</a></Actions>
+    <Actions><a class="btn btn-outline-secondary" href="stammdaten/gruppen">Gruppen</a><a class="btn btn-outline-secondary" href="stammdaten/fertigungsdaten">Werkzeug-Artikel</a></Actions>
 </PageHeader>
 
 <ul class="nav nav-tabs mb-3">
@@ -27,27 +27,39 @@
     case "Arbeitsplätze":
         <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle master">
-            <thead><tr><th>Nummer</th><th>Name</th><th>Art</th><th>Gruppen</th><th>Werk</th><th class="num">Kurzstillstand [s]</th><th class="num">Toleranz −/+ [%]</th><th>Signalquelle</th><th></th></tr></thead>
+            <thead><tr><th>Nummer</th><th>Name</th><th>Art</th><th>Gruppen</th><th>Werk</th><th class="num">Kurzstillstand [s]</th><th class="num">Toleranz −/+ [%]</th><th>@(isVendor ? "Signalquelle" : string.Empty)</th><th></th></tr></thead>
             <tbody>
                 @foreach (var m in machines)
                 {
                     @if (editing == m.Id)
                     {
-                        <tr class="edit-row"><td colspan="9">
+                        <tr class="edit-row"><td colspan="9"><Modal Title="@("Arbeitsplatz " + m.Number)" OnClose="Cancel">
                             <div class="row g-2">
                                 <div class="col-md-2"><label class="form-label">Nummer</label><input class="form-control" @bind="m.Number" /></div>
                                 <div class="col-md-3"><label class="form-label">Name</label><input class="form-control" @bind="m.Name" /></div>
-                                <div class="col-md-2"><label class="form-label">Art</label><select class="form-select" @bind="m.Kind"><option value="@WorkplaceKind.Machine">Maschine</option><option value="@WorkplaceKind.Manual">Handarbeitsplatz</option></select></div>
+                                <div class="col-md-2"><label class="form-label">Art</label>
+                                    @if (isVendor && Data.Machines.Get(m.Id) is null)
+                                    {
+                                        <select class="form-select" @bind="m.Kind"><option value="@WorkplaceKind.Machine">Maschine</option><option value="@WorkplaceKind.Manual">Handarbeitsplatz</option></select>
+                                    }
+                                    else
+                                    {
+                                        <input class="form-control" readonly value="@(m.Kind == WorkplaceKind.Manual ? "Handarbeitsplatz" : "Maschine")" title="Die Art legt der Anbieter beim Einrichten fest." />
+                                    }
+                                </div>
                                 <div class="col-md-2"><label class="form-label">Werk</label><select class="form-select" @bind="m.PlantId">@foreach (var pl in Data.Plants.All()) { <option value="@pl.Id">@pl.Name</option> }</select></div>
                                 <div class="col-md-3"><label class="form-label">Kalender</label><select class="form-select" @bind="m.CalendarText"><option value="">Kalender des Werks</option>@foreach (var c in Data.Calendars.All()) { <option value="@c.Id">@c.Name</option> }</select></div>
                                 <div class="col-md-2"><label class="form-label">Kurzstillstand [s]</label><input class="form-control" type="number" min="0" @bind="m.ShortStopSeconds" /></div>
                                 <div class="col-md-2"><label class="form-label">Taktzeittoleranz − [%]</label><input class="form-control" type="number" @bind="m.TolMinus" /></div>
                                 <div class="col-md-2"><label class="form-label">Taktzeittoleranz + [%]</label><input class="form-control" type="number" @bind="m.TolPlus" /></div>
-                                <div class="col-md-6"><label class="form-label">Signalquelle</label><input class="form-control" placeholder="modbus://10.0.0.5:502?unit=1" @bind="m.Source" /></div>
+                                @if (isVendor)
+                                {
+                                    <div class="col-md-6"><label class="form-label">Signalquelle (Anbieter)</label><input class="form-control" placeholder="modbus://10.0.0.5:502?unit=1" @bind="m.Source" /></div>
+                                }
                             </div>
                             <div class="form-text">Gruppen werden unter <a href="stammdaten/gruppen">Gruppen</a> zusammengestellt.</div>
                             <EditButtons OnSave="() => SaveMachine(m)" OnCancel="Cancel" />
-                        </td></tr>
+                        </Modal></td></tr>
                     }
                     else
                     {
@@ -59,7 +71,7 @@
                             <td>@Data.Plants.Get(m.PlantId)?.Name</td>
                             <td class="num">@m.ShortStopSeconds</td>
                             <td class="num">@m.TolMinus / @m.TolPlus</td>
-                            <td class="caption">@m.Source</td>
+                            <td class="caption">@(isVendor ? m.Source : string.Empty)</td>
                             <td class="text-end"><button class="btn btn-sm btn-link" @onclick:stopPropagation @onclick="() => Edit(m.Id)">Bearbeiten</button></td>
                         </tr>
                     }
@@ -67,7 +79,10 @@
             </tbody>
         </table>
         </div></section>
-        <button class="btn btn-outline-primary" @onclick="AddMachine">Arbeitsplatz hinzufügen</button>
+        @if (isVendor)
+        {
+            <button class="btn btn-outline-primary" @onclick="AddMachine">Arbeitsplatz hinzufügen</button>
+        }
         break;
 
     case "Werkzeuge":
@@ -79,7 +94,7 @@
                 {
                     @if (editing == t.Id)
                     {
-                        <tr class="edit-row"><td colspan="8">
+                        <tr class="edit-row"><td colspan="8"><Modal Title="@("Werkzeug " + t.Number)" OnClose="Cancel">
                             <div class="row g-2">
                                 <div class="col-md-2"><label class="form-label">Nummer</label><input class="form-control" @bind="t.Number" /></div>
                                 <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" @bind="t.Name" /></div>
@@ -102,7 +117,7 @@
                             }
                             <button class="btn btn-sm btn-outline-secondary" @onclick="() => t.Cavities.Add(new CavityRow { ArticleId = Data.Articles.All().Select(x => x.Id).FirstOrDefault(), Active = 1, Max = 1 })">Artikel hinzufügen</button>
                             <EditButtons OnSave="() => SaveTool(t)" OnCancel="Cancel" />
-                        </td></tr>
+                        </Modal></td></tr>
                     }
                     else
                     {
@@ -133,7 +148,7 @@
                 {
                     @if (editing == a.Id)
                     {
-                        <tr class="edit-row"><td colspan="5">
+                        <tr class="edit-row"><td colspan="5"><Modal Title="@("Artikel " + a.Number)" OnClose="Cancel">
                             <div class="row g-2">
                                 <div class="col-md-3"><label class="form-label">Nummer</label><input class="form-control" @bind="a.Number" /></div>
                                 <div class="col-md-5"><label class="form-label">Name</label><input class="form-control" @bind="a.Name" /></div>
@@ -158,7 +173,7 @@
                                 <div class="form-text">Noch keine Materialien angelegt (Material und Chargen).</div>
                             }
                             <EditButtons OnSave="() => SaveArticle(a)" OnCancel="Cancel" />
-                        </td></tr>
+                        </Modal></td></tr>
                     }
                     else
                     {
@@ -187,7 +202,7 @@
                 {
                     @if (editing == r.Id)
                     {
-                        <tr class="edit-row"><td colspan="7">
+                        <tr class="edit-row"><td colspan="7"><Modal Title="@("Grund " + r.Code)" OnClose="Cancel">
                             <div class="row g-2">
                                 <div class="col-md-2"><label class="form-label">Kürzel</label><input class="form-control" @bind="r.Code" /></div>
                                 <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" @bind="r.Name" /></div>
@@ -207,7 +222,7 @@
                                 <div class="col-12"><label class="form-label">Gilt für</label><ScopeEditor MachineIds="r.MachineIds" GroupIds="r.GroupIds" /></div>
                             </div>
                             <EditButtons OnSave="() => SaveReason(r)" OnCancel="Cancel" />
-                        </td></tr>
+                        </Modal></td></tr>
                     }
                     else
                     {
@@ -237,14 +252,14 @@
                 {
                     @if (editing == r.Id)
                     {
-                        <tr class="edit-row"><td colspan="4">
+                        <tr class="edit-row"><td colspan="4"><Modal Title="@("Ausschussgrund " + r.Code)" OnClose="Cancel">
                             <div class="row g-2">
                                 <div class="col-md-2"><label class="form-label">Kürzel</label><input class="form-control" @bind="r.Code" /></div>
                                 <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" @bind="r.Name" /></div>
                                 <div class="col-12"><label class="form-label">Gilt für</label><ScopeEditor MachineIds="r.MachineIds" GroupIds="r.GroupIds" /></div>
                             </div>
                             <EditButtons OnSave="() => SaveScrap(r)" OnCancel="Cancel" />
-                        </td></tr>
+                        </Modal></td></tr>
                     }
                     else
                     {
@@ -271,14 +286,14 @@
                 {
                     @if (editing == pl.Id)
                     {
-                        <tr class="edit-row"><td colspan="4">
+                        <tr class="edit-row"><td colspan="4"><Modal Title="@("Werk " + pl.Code)" OnClose="Cancel">
                             <div class="row g-2">
                                 <div class="col-md-2"><label class="form-label">Kürzel</label><input class="form-control" @bind="pl.Code" /></div>
                                 <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" @bind="pl.Name" /></div>
                                 <div class="col-md-3"><label class="form-label">Zeitzone</label><input class="form-control" placeholder="Europe/Berlin" @bind="pl.TimeZone" /></div>
                             </div>
                             <EditButtons OnSave="() => SavePlant(pl)" OnCancel="Cancel" />
-                        </td></tr>
+                        </Modal></td></tr>
                     }
                     else
                     {
@@ -320,10 +335,18 @@
     private List<PlantRow> plants = [];
 
     private Guid? editing;
+    private bool isVendor;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private Guid DefaultPlant => Data.Plants.All().Select(p => p.Id).FirstOrDefault();
 
-    protected override void OnInitialized() => Load();
+    protected override async Task OnInitializedAsync()
+    {
+        isVendor = (await AuthState).User.HasClaim(ClaimNames.Activity, Activities.VendorSetup);
+        Load();
+    }
 
     private void Edit(Guid id)
     {
@@ -402,6 +425,22 @@
 
     private void SaveMachine(MachineRow m)
     {
+        var existing = Data.Machines.Get(m.Id);
+        if (existing is null && !isVendor)
+        {
+            Show("Arbeitsplätze legt der Anbieter an.", true);
+            return;
+        }
+
+        if (existing is not null)
+        {
+            m.Kind = existing.Kind; // Art ist nach dem Einrichten fest
+            if (!isVendor)
+            {
+                m.Source = existing.SignalSource;
+            }
+        }
+
         if (string.IsNullOrWhiteSpace(m.Number) || Data.Machines.All().Any(x => x.Id != m.Id && x.Number == m.Number))
         {
             Show("Die Maschinennummer fehlt oder ist schon vergeben.", true);

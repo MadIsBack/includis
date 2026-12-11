@@ -8,7 +8,7 @@
 
 <PageTitle>Weitere Stammdaten – INCLUDIS 10.1</PageTitle>
 
-<PageHeader Title="Kanäle, Etiketten, Import" Description="Messkanäle für Prozess- und Energiedaten, Etikettenvorlagen und Drucker, Zeichnungen je Artikel und Stammdaten-Import aus CSV." />
+<PageHeader Title="@(isVendor ? "Etiketten, Zeichnungen, Kanäle, Import" : "Etiketten und Zeichnungen")" Description="Etikettenvorlagen und Drucker, Zeichnungen je Artikel. Messkanäle und Datenimport richtet der Anbieter ein." />
 
 <ul class="nav nav-tabs mb-3">
     @foreach (var t in tabs)
@@ -24,7 +24,7 @@
 
 @switch (tab)
 {
-    case "Messkanäle":
+    case "Messkanäle" when isVendor:
         <p class="text-muted small">Prozesswerte (Temperatur, Druck …) mit Grenzen; außerhalb entsteht eine Aufgabe und ein Alarm. Energiezähler liefern Zählerstände in kWh. Der Name muss dem Kanal der Datenerfassung entsprechen.</p>
         <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle">
@@ -118,7 +118,7 @@
         </div></section>
         break;
 
-    case "Import":
+    case "Import" when isVendor:
         <p class="text-muted small">CSV mit Semikolon, erste Zeile Spaltenköpfe. Vorhandene Einträge werden über die Nummer erkannt und aktualisiert. Geeignet für die Übernahme aus INCLUDIS 8.5 oder aus dem ERP.</p>
         <div class="row g-2 mb-2" style="max-width: 60rem">
             <div class="col-md-4">
@@ -144,8 +144,9 @@
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
-    private readonly string[] tabs = ["Messkanäle", "Etiketten", "Zeichnungen", "Import"];
-    private string tab = "Messkanäle";
+    private string[] tabs = ["Etiketten", "Zeichnungen"];
+    private string tab = "Etiketten";
+    private bool isVendor;
     private string? message;
     private bool isError;
     private bool canManageUsers;
@@ -164,7 +165,14 @@
 
     protected override async Task OnInitializedAsync()
     {
-        canManageUsers = (await AuthState).User.HasClaim(ClaimNames.Activity, Activities.UsersManage);
+        var principal = (await AuthState).User;
+        canManageUsers = principal.HasClaim(ClaimNames.Activity, Activities.UsersManage);
+        isVendor = principal.HasClaim(ClaimNames.Activity, Activities.VendorSetup);
+        if (isVendor)
+        {
+            // Messkanäle und Import sind Einrichtung durch den Anbieter.
+            tabs = ["Etiketten", "Zeichnungen", "Messkanäle", "Import"];
+        }
         docArticle = Data.Articles.All().OrderBy(a => a.Number).Select(a => a.Id).FirstOrDefault();
         channels = [.. Data.Channels.All().OrderBy(c => Data.Machines.Get(c.MachineId)?.Number).ThenBy(c => c.Name)
             .Select(c => new ChannelRow { Id = c.Id, MachineId = c.MachineId, Name = c.Name, Unit = c.Unit, Kind = c.Kind, Min = c.Min, Max = c.Max })];
