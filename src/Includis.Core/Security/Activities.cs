@@ -53,10 +53,24 @@ public static class Activities
 }
 
 /// <summary>Rolle mit einer Menge von Tätigkeiten.</summary>
-public sealed record Role(Guid Id, string Name, IReadOnlyList<string> Activities) : Domain.IEntity;
+public sealed record Role(Guid Id, string Name, IReadOnlyList<string> Activities) : Domain.IEntity
+{
+    /// <summary>Für die Datenbank (Tätigkeiten stehen in einer eigenen Tabelle).</summary>
+    private Role()
+        : this(Guid.Empty, string.Empty, [])
+    {
+    }
+}
 
 /// <summary>Zuweisung einer Rolle an einen Benutzer; <c>PlantIds</c> leer bedeutet: alle Werke.</summary>
-public sealed record RoleAssignment(Guid Id, Guid UserId, Guid RoleId, IReadOnlyList<Guid> PlantIds) : Domain.IEntity;
+public sealed record RoleAssignment(Guid Id, Guid UserId, Guid RoleId, IReadOnlyList<Guid> PlantIds) : Domain.IEntity
+{
+    /// <summary>Für die Datenbank (Werke stehen in einer eigenen Tabelle).</summary>
+    private RoleAssignment()
+        : this(Guid.Empty, Guid.Empty, Guid.Empty, [])
+    {
+    }
+}
 
 public static class Authorization
 {

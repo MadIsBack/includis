@@ -1,4 +1,5 @@
 using Includis.Application;
+using Includis.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace Includis.Data;
@@ -25,10 +26,10 @@ public static class IncludisDatabase
         switch (provider)
         {
             case DatabaseProvider.SqlServer:
-                builder.UseSqlServer(connectionString, o => o.EnableRetryOnFailure());
+                builder.UseSqlServer(connectionString, o => o.EnableRetryOnFailure().MigrationsAssembly("Includis.Data.SqlServer"));
                 break;
             case DatabaseProvider.PostgreSql:
-                builder.UseNpgsql(connectionString);
+                builder.UseNpgsql(connectionString, o => o.MigrationsAssembly("Includis.Data.PostgreSql"));
                 break;
             case DatabaseProvider.Sqlite:
                 builder.UseSqlite(connectionString);
@@ -49,15 +50,38 @@ public static class IncludisDatabase
     public static IDbContextFactory<IncludisDbContext> Factory(DatabaseProvider provider, string connectionString) =>
         new ContextFactory(Options(provider, connectionString), provider);
 
-    /// <summary>Legt fehlende Tabellen an. Später ersetzt durch Migrationen je Datenbank.</summary>
-    public static void EnsureCreated(IDbContextFactory<IncludisDbContext> contexts)
+    /// <summary>Bringt die Datenbank auf den Stand des Programms (Migrationen); SQLite (Tests) wird direkt angelegt.</summary>
+    public static void Migrate(IDbContextFactory<IncludisDbContext> contexts)
     {
         using var db = contexts.CreateDbContext();
-        db.Database.EnsureCreated();
+        if (db.Provider == DatabaseProvider.Sqlite)
+        {
+            db.Database.EnsureCreated();
+        }
+        else
+        {
+            db.Database.Migrate();
+        }
     }
 
-    public static IncludisData Data(IDbContextFactory<IncludisDbContext> contexts, TimeProvider time) =>
-        new(new EfRepositoryFactory(contexts, time), new EfSignalStore(contexts));
+    /// <summary>Wie <see cref="Migrate"/>; alter Name.</summary>
+    public static void EnsureCreated(IDbContextFactory<IncludisDbContext> contexts) => Migrate(contexts);
+
+    public static IncludisData Data(IDbContextFactory<IncludisDbContext> contexts, TimeProvider time)
+    {
+        var signals = new EfSignalStore(contexts);
+        var data = new IncludisData(new EfRepositoryFactory(contexts, time), signals);
+
+        // Später gebuchte Auftragsereignisse: Schüsse ab diesem Zeitpunkt dem richtigen Auftrag zuordnen.
+        data.Changes.Changed += e =>
+        {
+            if (e is OrderEvent ev)
+            {
+                signals.Relink(ev.MachineId, ev.Timestamp);
+            }
+        };
+        return data;
+    }
 
     private sealed class ContextFactory(DbContextOptions<IncludisDbContext> options, DatabaseProvider provider) : IDbContextFactory<IncludisDbContext>
     {

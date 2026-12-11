@@ -155,6 +155,14 @@ public sealed class IncludisData(IRepositoryFactory repositories, ISignalStore s
 
     public ISignalStore Signals { get; } = changes.Observe(signals);
 
+    public IRepository<FeedPoint> FeedPoints { get; } = changes.Observe(repositories.For<FeedPoint>());
+
+    public IRepository<LotFilling> LotFillings { get; } = changes.Observe(repositories.For<LotFilling>());
+
+    public IRepository<MaterialState> MaterialStates { get; } = changes.Observe(repositories.For<MaterialState>());
+
+    public IRepository<Container> Containers { get; } = changes.Observe(repositories.For<Container>());
+
     public IRepository<KpiSlice> KpiSlices { get; } = changes.Observe(repositories.For<KpiSlice>());
 
     public SystemSettings Settings => settings.Get(SystemSettings.SingletonId) ?? new SystemSettings(SystemSettings.SingletonId);
