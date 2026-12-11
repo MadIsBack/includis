@@ -15,11 +15,19 @@ public sealed class InMemoryRepository<T> : IRepository<T>
 
     public IReadOnlyList<T> Where(System.Linq.Expressions.Expression<Func<T, bool>> predicate) => [.. _items.Values.Where(predicate.Compile())];
 
+    public IReadOnlyList<TResult> Query<TResult>(Func<IQueryable<T>, IQueryable<TResult>> query) => [.. query(_items.Values.ToList().AsQueryable())];
+
     public T? Get(Guid id) => _items.GetValueOrDefault(id);
 
     public void Save(T entity) => _items[entity.Id] = entity;
 
     public void Delete(Guid id) => _items.TryRemove(id, out _);
+
+    public int DeleteWhere(System.Linq.Expressions.Expression<Func<T, bool>> predicate)
+    {
+        var test = predicate.Compile();
+        return _items.Values.Where(test).ToList().Count(e => _items.TryRemove(e.Id, out _));
+    }
 }
 
 /// <summary>Signalablage im Arbeitsspeicher.</summary>

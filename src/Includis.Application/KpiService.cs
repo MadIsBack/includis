@@ -14,6 +14,8 @@ public sealed record OrderKpi(ProductionOrder Order, QuantityResult Quantities, 
 /// <summary>Baut aus Rohdaten, Kalender und Buchungen die Eingaben der Kennzahlen-Bibliothek.</summary>
 public sealed class KpiService(IncludisData data, OrderService orders, TimeProvider time)
 {
+    private readonly KpiCache cache = new(data, time);
+
     /// <summary>Zeitraum auf „bis jetzt“ kürzen: Zukunft hat weder Laufzeit noch Plankapazität.</summary>
     private TimeInterval? UpToNow(TimeInterval period)
     {
@@ -21,8 +23,17 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
         return period.Start >= now ? null : period.End <= now ? period : new TimeInterval(period.Start, now);
     }
 
-    public MachineKpiResult Calculate(Guid machineId, TimeInterval period) =>
-        KpiCalculator.Calculate(BuildInput(machineId, period, orderFilter: null));
+    public MachineKpiResult Calculate(Guid machineId, TimeInterval period) => Calculate(machineId, period, orderFilter: null);
+
+    /// <summary>
+    /// Kennzahlen eines Arbeitsplatzes. Längere Zeiträume werden an den Schichtgrenzen geteilt; abgeschlossene
+    /// Abschnitte kommen aus dem Zwischenspeicher (<see cref="KpiCache"/>), der Rest wird aus den Rohsignalen gerechnet.
+    /// </summary>
+    public MachineKpiResult Calculate(Guid machineId, TimeInterval period, Guid? orderFilter)
+    {
+        var clamped = UpToNow(period) ?? new TimeInterval(period.Start, period.Start);
+        return cache.Calculate(Machine(machineId), clamped, orderFilter, slice => KpiCalculator.Calculate(BuildInput(machineId, slice, orderFilter)));
+    }
 
     /// <summary>Mehrere Maschinen zusammengefasst (Maschinengruppe, Werk).</summary>
     public MachineKpiResult Calculate(IEnumerable<Guid> machineIds, TimeInterval period) =>
@@ -134,7 +145,7 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
         {
             // Über alle Arbeitsplätze, an denen der Auftrag lief (bei Handarbeitsplätzen mehrere).
             times = KpiAggregate.Combine([.. segments.GroupBy(s => s.MachineId).Select(g =>
-                KpiCalculator.Calculate(BuildInput(g.Key, new TimeInterval(g.Min(s => s.Interval.Start), g.Max(s => s.Interval.End)), orderFilter: orderId)))]);
+                Calculate(g.Key, new TimeInterval(g.Min(s => s.Interval.Start), g.Max(s => s.Interval.End)), orderId))]);
         }
 
         return new OrderKpi(order, q, times);
@@ -211,9 +222,9 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
     }
 
     private long StrokesIn(Guid machineId, TimeInterval interval, IReadOnlyList<SignalRecord>? preloaded = null) =>
-        (long)(preloaded ?? data.Signals.Read(machineId, interval))
-            .Where(s => s.Kind == SignalKind.Stroke && interval.Contains(s.Timestamp))
-            .Sum(s => s.Value);
+        preloaded is null
+            ? (long)data.Signals.Sum(machineId, SignalKind.Stroke, interval)
+            : (long)preloaded.Where(s => s.Kind == SignalKind.Stroke && interval.Contains(s.Timestamp)).Sum(s => s.Value);
 
     private Machine Machine(Guid id) => data.Machines.Get(id) ?? throw new IncludisException("Die Maschine gibt es nicht.");
 

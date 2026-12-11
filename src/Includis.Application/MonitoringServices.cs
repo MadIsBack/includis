@@ -137,7 +137,7 @@ public sealed class MaintenanceService(IncludisData data, TaskService tasks, Ale
         var used = plan.Basis switch
         {
             MaintenanceBasis.Days => since.Duration.TotalDays,
-            MaintenanceBasis.Strokes => data.Signals.Read(machine.Id, since).Where(s => s.Kind == SignalKind.Stroke).Sum(s => s.Value),
+            MaintenanceBasis.Strokes => data.Signals.Sum(machine.Id, SignalKind.Stroke, since),
             MaintenanceBasis.RunHours => RunHours(machine.Id, since),
             _ => 0,
         };

@@ -22,6 +22,12 @@ public sealed class EfRepository<T>(IDbContextFactory<IncludisDbContext> context
         return db.Set<T>().AsNoTracking().Where(predicate).ToList();
     }
 
+    public IReadOnlyList<TResult> Query<TResult>(Func<IQueryable<T>, IQueryable<TResult>> query)
+    {
+        using var db = contexts.CreateDbContext();
+        return query(db.Set<T>().AsNoTracking()).ToList();
+    }
+
     public T? Get(Guid id)
     {
         using var db = contexts.CreateDbContext();
@@ -48,6 +54,12 @@ public sealed class EfRepository<T>(IDbContextFactory<IncludisDbContext> context
         using var db = contexts.CreateDbContext();
         db.Set<T>().Where(e => e.Id == id).ExecuteDelete();
     }
+
+    public int DeleteWhere(Expression<Func<T, bool>> predicate)
+    {
+        using var db = contexts.CreateDbContext();
+        return db.Set<T>().Where(predicate).ExecuteDelete();
+    }
 }
 
 /// <summary>
@@ -68,6 +80,8 @@ public sealed class CachedRepository<T>(IRepository<T> inner, TimeProvider time)
 
     public IReadOnlyList<T> Where(Expression<Func<T, bool>> predicate) => [.. Items().Values.Where(predicate.Compile())];
 
+    public IReadOnlyList<TResult> Query<TResult>(Func<IQueryable<T>, IQueryable<TResult>> query) => [.. query(Items().Values.ToList().AsQueryable())];
+
     public T? Get(Guid id) => Items().GetValueOrDefault(id);
 
     public void Save(T entity)
@@ -86,6 +100,17 @@ public sealed class CachedRepository<T>(IRepository<T> inner, TimeProvider time)
         {
             items?.Remove(id);
         }
+    }
+
+    public int DeleteWhere(Expression<Func<T, bool>> predicate)
+    {
+        var count = inner.DeleteWhere(predicate);
+        lock (gate)
+        {
+            items = null;
+        }
+
+        return count;
     }
 
     private Dictionary<Guid, T> Items()
@@ -137,6 +162,24 @@ public sealed class EfSignalStore(IDbContextFactory<IncludisDbContext> contexts)
             .ToList();
     }
 
+    public IReadOnlyList<SignalRecord> Read(Guid machineId, SignalKind kind, TimeInterval period)
+    {
+        var (start, end) = (period.Start, period.End);
+        using var db = contexts.CreateDbContext();
+        return db.Signals.AsNoTracking()
+            .Where(s => s.MachineId == machineId && s.Kind == kind && s.Timestamp >= start && s.Timestamp < end)
+            .OrderBy(s => s.Timestamp).ThenBy(s => s.Id)
+            .Select(s => new SignalRecord(s.MachineId, s.Timestamp, s.Kind, s.Value) { Channel = s.Channel })
+            .ToList();
+    }
+
+    public double Sum(Guid machineId, SignalKind kind, TimeInterval period)
+    {
+        var (start, end) = (period.Start, period.End);
+        using var db = contexts.CreateDbContext();
+        return db.Signals.Where(s => s.MachineId == machineId && s.Kind == kind && s.Timestamp >= start && s.Timestamp < end).Sum(s => (double?)s.Value) ?? 0;
+    }
+
     public SignalRecord? LastBefore(Guid machineId, SignalKind kind, DateTimeOffset instant)
     {
         using var db = contexts.CreateDbContext();
@@ -157,7 +200,7 @@ public sealed class EfRepositoryFactory(IDbContextFactory<IncludisDbContext> con
     /// <summary>Tabellen, die wachsen und nie ganz geladen werden.</summary>
     public static IReadOnlySet<Type> Large { get; } = new HashSet<Type>
     {
-        typeof(OrderEvent), typeof(ScrapBooking), typeof(DowntimeAssignment), typeof(ProductionBooking), typeof(NotificationLogEntry),
+        typeof(OrderEvent), typeof(ScrapBooking), typeof(DowntimeAssignment), typeof(ProductionBooking), typeof(NotificationLogEntry), typeof(KpiSlice),
     };
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Type, object> repositories = new();

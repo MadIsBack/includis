@@ -79,73 +79,83 @@ public interface IRepositoryFactory
 }
 
 /// <summary>Bündelt alle Speicher einer Installation.</summary>
-public sealed class IncludisData(IRepositoryFactory repositories, ISignalStore signals)
+public sealed class IncludisData(IRepositoryFactory repositories, ISignalStore signals, DataChanges changes)
 {
-    private readonly IRepository<SystemSettings> settings = repositories.For<SystemSettings>();
+    public IncludisData(IRepositoryFactory repositories, ISignalStore signals)
+        : this(repositories, signals, new DataChanges())
+    {
+    }
 
-    public IRepository<Plant> Plants { get; } = repositories.For<Plant>();
+    /// <summary>Meldet jede Änderung (für Zwischenspeicher wie die Schichtkennzahlen).</summary>
+    public DataChanges Changes { get; } = changes;
 
-    public IRepository<Machine> Machines { get; } = repositories.For<Machine>();
+    private readonly IRepository<SystemSettings> settings = changes.Observe(repositories.For<SystemSettings>());
 
-    public IRepository<Tool> Tools { get; } = repositories.For<Tool>();
+    public IRepository<Plant> Plants { get; } = changes.Observe(repositories.For<Plant>());
 
-    public IRepository<Article> Articles { get; } = repositories.For<Article>();
+    public IRepository<Machine> Machines { get; } = changes.Observe(repositories.For<Machine>());
 
-    public IRepository<DowntimeReason> DowntimeReasons { get; } = repositories.For<DowntimeReason>();
+    public IRepository<Tool> Tools { get; } = changes.Observe(repositories.For<Tool>());
 
-    public IRepository<ScrapReason> ScrapReasons { get; } = repositories.For<ScrapReason>();
+    public IRepository<Article> Articles { get; } = changes.Observe(repositories.For<Article>());
 
-    public IRepository<CalendarDefinition> Calendars { get; } = repositories.For<CalendarDefinition>();
+    public IRepository<DowntimeReason> DowntimeReasons { get; } = changes.Observe(repositories.For<DowntimeReason>());
 
-    public IRepository<ProductionOrder> Orders { get; } = repositories.For<ProductionOrder>();
+    public IRepository<ScrapReason> ScrapReasons { get; } = changes.Observe(repositories.For<ScrapReason>());
 
-    public IRepository<OrderEvent> OrderEvents { get; } = repositories.For<OrderEvent>();
+    public IRepository<CalendarDefinition> Calendars { get; } = changes.Observe(repositories.For<CalendarDefinition>());
 
-    public IRepository<ScrapBooking> ScrapBookings { get; } = repositories.For<ScrapBooking>();
+    public IRepository<ProductionOrder> Orders { get; } = changes.Observe(repositories.For<ProductionOrder>());
 
-    public IRepository<DowntimeAssignment> DowntimeAssignments { get; } = repositories.For<DowntimeAssignment>();
+    public IRepository<OrderEvent> OrderEvents { get; } = changes.Observe(repositories.For<OrderEvent>());
 
-    public IRepository<User> Users { get; } = repositories.For<User>();
+    public IRepository<ScrapBooking> ScrapBookings { get; } = changes.Observe(repositories.For<ScrapBooking>());
 
-    public IRepository<Role> Roles { get; } = repositories.For<Role>();
+    public IRepository<DowntimeAssignment> DowntimeAssignments { get; } = changes.Observe(repositories.For<DowntimeAssignment>());
 
-    public IRepository<RoleAssignment> RoleAssignments { get; } = repositories.For<RoleAssignment>();
+    public IRepository<User> Users { get; } = changes.Observe(repositories.For<User>());
 
-    public IRepository<ProcessChannel> Channels { get; } = repositories.For<ProcessChannel>();
+    public IRepository<Role> Roles { get; } = changes.Observe(repositories.For<Role>());
 
-    public IRepository<ShopfloorTask> Tasks { get; } = repositories.For<ShopfloorTask>();
+    public IRepository<RoleAssignment> RoleAssignments { get; } = changes.Observe(repositories.For<RoleAssignment>());
 
-    public IRepository<MaintenancePlan> MaintenancePlans { get; } = repositories.For<MaintenancePlan>();
+    public IRepository<ProcessChannel> Channels { get; } = changes.Observe(repositories.For<ProcessChannel>());
 
-    public IRepository<LabelTemplate> LabelTemplates { get; } = repositories.For<LabelTemplate>();
+    public IRepository<ShopfloorTask> Tasks { get; } = changes.Observe(repositories.For<ShopfloorTask>());
 
-    public IRepository<MachineGroup> Groups { get; } = repositories.For<MachineGroup>();
+    public IRepository<MaintenancePlan> MaintenancePlans { get; } = changes.Observe(repositories.For<MaintenancePlan>());
 
-    public IRepository<ProductionSpec> Specs { get; } = repositories.For<ProductionSpec>();
+    public IRepository<LabelTemplate> LabelTemplates { get; } = changes.Observe(repositories.For<LabelTemplate>());
 
-    public IRepository<ProductionBooking> ProductionBookings { get; } = repositories.For<ProductionBooking>();
+    public IRepository<MachineGroup> Groups { get; } = changes.Observe(repositories.For<MachineGroup>());
 
-    public IRepository<NotificationChannel> NotificationChannels { get; } = repositories.For<NotificationChannel>();
+    public IRepository<ProductionSpec> Specs { get; } = changes.Observe(repositories.For<ProductionSpec>());
 
-    public IRepository<NotificationRule> NotificationRules { get; } = repositories.For<NotificationRule>();
+    public IRepository<ProductionBooking> ProductionBookings { get; } = changes.Observe(repositories.For<ProductionBooking>());
 
-    public IRepository<NotificationLogEntry> NotificationLog { get; } = repositories.For<NotificationLogEntry>();
+    public IRepository<NotificationChannel> NotificationChannels { get; } = changes.Observe(repositories.For<NotificationChannel>());
 
-    public IRepository<ReportSubscription> Reports { get; } = repositories.For<ReportSubscription>();
+    public IRepository<NotificationRule> NotificationRules { get; } = changes.Observe(repositories.For<NotificationRule>());
 
-    public IRepository<LabelPrinter> LabelPrinters { get; } = repositories.For<LabelPrinter>();
+    public IRepository<NotificationLogEntry> NotificationLog { get; } = changes.Observe(repositories.For<NotificationLogEntry>());
 
-    public IRepository<WorkDocument> Documents { get; } = repositories.For<WorkDocument>();
+    public IRepository<ReportSubscription> Reports { get; } = changes.Observe(repositories.For<ReportSubscription>());
 
-    public IRepository<ErpFeedback> ErpFeedbacks { get; } = repositories.For<ErpFeedback>();
+    public IRepository<LabelPrinter> LabelPrinters { get; } = changes.Observe(repositories.For<LabelPrinter>());
 
-    public IRepository<Material> Materials { get; } = repositories.For<Material>();
+    public IRepository<WorkDocument> Documents { get; } = changes.Observe(repositories.For<WorkDocument>());
 
-    public IRepository<MaterialDelivery> Deliveries { get; } = repositories.For<MaterialDelivery>();
+    public IRepository<ErpFeedback> ErpFeedbacks { get; } = changes.Observe(repositories.For<ErpFeedback>());
 
-    public IRepository<MaterialLot> Lots { get; } = repositories.For<MaterialLot>();
+    public IRepository<Material> Materials { get; } = changes.Observe(repositories.For<Material>());
 
-    public ISignalStore Signals { get; } = signals;
+    public IRepository<MaterialDelivery> Deliveries { get; } = changes.Observe(repositories.For<MaterialDelivery>());
+
+    public IRepository<MaterialLot> Lots { get; } = changes.Observe(repositories.For<MaterialLot>());
+
+    public ISignalStore Signals { get; } = changes.Observe(signals);
+
+    public IRepository<KpiSlice> KpiSlices { get; } = changes.Observe(repositories.For<KpiSlice>());
 
     public SystemSettings Settings => settings.Get(SystemSettings.SingletonId) ?? new SystemSettings(SystemSettings.SingletonId);
 

@@ -19,11 +19,17 @@ public interface IRepository<T>
     /// </summary>
     IReadOnlyList<T> Where(System.Linq.Expressions.Expression<Func<T, bool>> predicate);
 
+    /// <summary>Beliebige Abfrage (Sortieren, Begrenzen, Gruppieren); bei einer Datenbank dort ausgeführt.</summary>
+    IReadOnlyList<TResult> Query<TResult>(Func<IQueryable<T>, IQueryable<TResult>> query);
+
     T? Get(Guid id);
 
     void Save(T entity);
 
     void Delete(Guid id);
+
+    /// <summary>Löscht alle passenden Einträge (bei einer Datenbank in einem Befehl). Gibt die Anzahl zurück.</summary>
+    int DeleteWhere(System.Linq.Expressions.Expression<Func<T, bool>> predicate);
 }
 
 /// <summary>Art eines Maschinensignals.</summary>
@@ -58,6 +64,14 @@ public interface ISignalStore
 
     /// <summary>Letztes Signal der Art vor dem Zeitpunkt (für den Anfangszustand eines Zeitraums).</summary>
     SignalRecord? LastBefore(Guid machineId, SignalKind kind, DateTimeOffset instant);
+
+    /// <summary>Nur Signale einer Art (z. B. „läuft“), bei einer Datenbank dort gefiltert.</summary>
+    IReadOnlyList<SignalRecord> Read(Guid machineId, SignalKind kind, TimeInterval period) =>
+        [.. Read(machineId, period).Where(s => s.Kind == kind)];
+
+    /// <summary>Summe der Werte einer Art (z. B. Hübe), bei einer Datenbank dort gerechnet.</summary>
+    double Sum(Guid machineId, SignalKind kind, TimeInterval period) =>
+        Read(machineId, period).Where(s => s.Kind == kind).Sum(s => s.Value);
 }
 
 /// <summary>Anhang einer E-Mail.</summary>
