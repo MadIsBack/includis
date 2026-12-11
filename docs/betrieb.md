@@ -121,6 +121,63 @@ Alle Aufrufe mit Header `X-Api-Key: <Schlüssel>` oder angemeldetem Benutzer.
 | GET | `/api/maintenance` | Wartungsstand |
 | GET | `/api/insights?machines|group&from&to` | Ursachenhinweise |
 
+## API für alle Oberflächen (Token)
+
+Web-Frontend, spätere App und Fremdsysteme arbeiten über dieselbe API. Datenobjekte stehen in `src/Includis.Contracts`, ein fertiger C#-Client in `src/Includis.Client`.
+
+Anmeldung mit Token:
+
+```http
+POST /api/auth/login        { "login": "admin", "password": "…" }
+→ { "tokenType": "Bearer", "accessToken": "…", "expiresIn": 3600, "refreshToken": "…" }
+```
+
+Danach jeder Aufruf mit `Authorization: Bearer <accessToken>`. Das Token gilt 1 Stunde; `POST /api/auth/refresh { "refreshToken": "…" }` liefert ein neues (14 Tage lang möglich). Terminals melden sich mit `POST /api/auth/terminal { "identifier": "1001" }` nach der zentral eingestellten Art an. Fremdsysteme ohne Benutzer nutzen weiter den API-Schlüssel (`X-Api-Key`).
+
+| Methode | Pfad | Zweck |
+| --- | --- | --- |
+| GET | `/api/auth/me` | angemeldeter Benutzer und seine Tätigkeiten |
+| GET | `/api/auth/terminal-info` | eingestellte Anmeldeart am Terminal (ohne Anmeldung abrufbar) |
+| GET | `/api/selection` | Gruppen und Arbeitsplätze für Auswahllisten |
+| GET | `/api/overview?selection=*` | Maschinenübersicht (`*`, `group:{id}` oder Arbeitsplatznummer) |
+| GET | `/api/runtime?selection=*&window=Last24Hours` | Laufzeiten (`Shift`, `Today`, `Last24Hours`, `Yesterday`) |
+| GET | `/api/downtime-reasons/common?machines=id,id` | Stillstandsgründe, die an allen genannten Arbeitsplätzen gelten |
+| POST | `/api/stops/book` | mehrere Stillstände mit einem Grund buchen |
+| POST | `/api/material/deliveries` | Materiallieferung melden (siehe unten) |
+| GET | `/api/material/deliveries?from&to` | Lieferungen |
+| GET | `/api/material/lots?material&status` | Chargen (`Blocked`, `Released`, `Consumed`) |
+| POST | `/api/material/lots/{charge}/status` | Charge sperren oder freigeben `{ "status": "Released" }` |
+
+Fehler kommen als `{ "error": "Meldung" }` mit 400 (fachlich), 401 (nicht angemeldet) oder 403 (Berechtigung fehlt).
+
+## Materiallieferungen von außen
+
+Lieferungen werden heute meist per Hand erfasst. Fremdsysteme (ERP, Lagerverwaltung) oder ein kundenspezifischer Übersetzer (z. B. SAP-IDoc → INCLUDIS) melden sie über die API, mit API-Schlüssel oder Benutzer mit der Tätigkeit „Materiallieferungen buchen“:
+
+```http
+POST /api/material/deliveries
+X-Api-Key: …
+{
+  "supplier": "Covestro",
+  "externalId": "SAP-5000012345",
+  "deliveryNote": "LS-998877",
+  "source": "SAP",
+  "plant": "W1",
+  "items": [
+    { "material": "PC-2805", "materialName": "Makrolon 2805", "unit": "kg", "quantity": 1250,
+      "supplierLot": "L240311-07", "location": "Silo 2" },
+    { "material": "MB-RAL9005", "quantity": 25, "status": "Released" }
+  ]
+}
+```
+
+- Jede Position wird eine Charge. Ohne `lot` vergibt INCLUDIS die Nummer (`CH-JJMMTT-0001`).
+- Neue Chargen sind gesperrt (`Blocked`), bis sie freigegeben werden, außer `status` sagt anderes.
+- Unbekanntes Material wird angelegt, wenn `materialName` mitkommt; sonst Fehler 400.
+- `externalId` macht die Meldung wiederholbar: Dieselbe Kennung legt nichts doppelt an, die Antwort ist 200 mit `"created": false` statt 201.
+- Ist eine Position fehlerhaft, wird nichts gespeichert; die Meldung nennt die Position.
+- `plant` ist nur nötig, wenn es mehrere Werke gibt.
+
 ## KI-Assistenten (MCP)
 
 Der Server stellt unter `/mcp` einen MCP-Server bereit (Transport „Streamable HTTP“).

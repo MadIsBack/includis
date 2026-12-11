@@ -305,9 +305,9 @@ public static class ApiEndpoints
     private static bool Allowed(HttpContext http, AccessService access, User? user, string activity, Guid plantId) =>
         user is not null ? access.Can(user.Id, activity, plantId) : http.Items.ContainsKey(ApiKeyMarker);
 
-    private const string ApiKeyMarker = "includis:api-key";
+    private const string ApiKeyMarker = Backend.Caller.ApiKeyMarker;
 
-    private static async ValueTask<object?> RequireUserOrApiKey(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
+    public static async ValueTask<object?> RequireUserOrApiKey(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
     {
         var http = ctx.HttpContext;
         if (http.User.Identity?.IsAuthenticated == true)

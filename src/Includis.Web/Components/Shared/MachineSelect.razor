@@ -1,5 +1,4 @@
-@inject IncludisData Data
-@inject GroupService Groups
+@inject IShopfloorApi Api
 
 @* Auswahl „Alle“, Gruppen (als Baum eingerückt, inkl. Untergruppen) oder einzelne Maschine. Wert: "*", "group:{id}" oder Maschinennummer. *@
 <select id="@Id" class="form-select" value="@Value" @onchange="Changed" aria-label="Maschine oder Gruppe">
@@ -7,17 +6,17 @@
     {
         <option value="*">Alle Arbeitsplätze</option>
     }
-    @if (Groups.Tree() is { Count: > 0 } tree)
+    @if (options?.Groups is { Count: > 0 } tree)
     {
         <optgroup label="Gruppen">
             @foreach (var n in tree)
             {
-                <option value="group:@n.Group.Id">@(new string(' ', n.Depth * 3))@n.Group.Name</option>
+                <option value="@Selection.Group(n.Id)">@(new string('\u00a0', n.Depth * 3))@n.Name</option>
             }
         </optgroup>
     }
     <optgroup label="Arbeitsplätze">
-        @foreach (var m in Data.Machines.All().OrderBy(m => m.Number))
+        @foreach (var m in options?.Workplaces ?? [])
         {
             <option value="@m.Number">@m.Number · @m.Name</option>
         }
@@ -30,6 +29,10 @@
     [Parameter] public EventCallback OnChanged { get; set; }
     [Parameter] public bool AllowAll { get; set; } = true;
     [Parameter] public string? Id { get; set; }
+
+    private SelectionOptions? options;
+
+    protected override async Task OnInitializedAsync() => options = await Api.SelectionAsync();
 
     private async Task Changed(ChangeEventArgs e)
     {

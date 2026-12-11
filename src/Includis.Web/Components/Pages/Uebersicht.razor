@@ -2,12 +2,7 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @implements IDisposable
-@inject IncludisData Data
-@inject MachineStatusService StatusService
-@inject MachineViewBuilder Views
-@inject GroupService Groups
-@inject OrderService Orders
-@inject KpiService Kpis
+@inject IShopfloorApi Api
 
 <PageTitle>Maschinenübersicht – INCLUDIS 10.1</PageTitle>
 
@@ -25,8 +20,8 @@
 @{
     var shown = Sorted(rows.Where(r => filter switch
     {
-        "attention" => r.View.Level >= Level.Warning,
-        "stopped" => !r.View.Status.IsRunning,
+        "attention" => r.Level >= Level.Warning,
+        "stopped" => !r.Running,
         _ => true,
     })).ToList();
 }
@@ -48,27 +43,25 @@
             <tbody>
                 @foreach (var r in shown)
                 {
-                    var s = r.View.Status;
-                    var o = s.ActiveOrder;
-                    <tr class="@(r.View.Level == Level.Alarm ? "is-alarm" : string.Empty)">
-                        <td><a href="werkstatt?maschine=@s.Machine.Number"><strong>@s.Machine.Number</strong></a> <span class="caption">@r.Group@(s.Machine.Kind == WorkplaceKind.Manual ? " · Hand" : string.Empty)</span><span class="caption ell" title="@s.Machine.Name">@s.Machine.Name</span></td>
-                        <td><span class="state @MachineView.Css(r.View.StateLevel)">@r.View.StateText</span><div class="caption">@r.View.Since</div></td>
-                        <td>@if (o is not null) { <strong>@o.Number</strong> <div class="caption">@Data.Articles.Get(o.ArticleId)?.Number@(r.Others.Count > 0 ? $" · auch {string.Join(", ", r.Others)}" : string.Empty)</div> } else { <span class="caption">–</span> }</td>
-                        <td class="num">@(o is null ? "–" : Fmt.Number(o.TargetQuantity))</td>
-                        <td class="num">@(o is null ? "–" : Fmt.Number(r.Good))</td>
+                    <tr class="@(r.Level == Level.Alarm ? "is-alarm" : string.Empty)">
+                        <td><a href="werkstatt?maschine=@r.Number"><strong>@r.Number</strong></a> <span class="caption">@r.Group@(r.Manual ? " · Hand" : string.Empty)</span><span class="caption ell" title="@r.Name">@r.Name</span></td>
+                        <td><span class="state @MachineView.Css(r.StateLevel)">@r.StateText</span><div class="caption">@r.Since</div></td>
+                        <td>@if (r.OrderNumber is not null) { <strong>@r.OrderNumber</strong> <div class="caption">@r.ArticleNumber@(r.AlsoOn.Count > 0 ? $" · auch {string.Join(", ", r.AlsoOn)}" : string.Empty)</div> } else { <span class="caption">–</span> }</td>
+                        <td class="num">@(r.TargetQuantity is { } tq ? Fmt.Number(tq) : "–")</td>
+                        <td class="num">@(r.OrderNumber is null ? "–" : Fmt.Number(r.Good))</td>
                         <td>
-                            @if (o is not null && o.TargetQuantity > 0)
+                            @if (r.Progress is { } p)
                             {
-                                <div class="meter"><span class="track"><span class="fill" style="width: @Math.Min(100, r.Good * 100 / o.TargetQuantity)%"></span></span><span class="val" style="width: 40px">@(Math.Min(999, r.Good * 100 / o.TargetQuantity)) %</span></div>
+                                <div class="meter"><span class="track"><span class="fill" style="width: @((int)Math.Min(100, p * 100))%"></span></span><span class="val" style="width: 40px">@((int)Math.Min(999, p * 100)) %</span></div>
                             }
                         </td>
-                        <td class="num">@(s.LastCycleSeconds is { } c ? Fmt.Dec(c, "0.0") : "–")<span class="caption"> / @(o is null ? "–" : Fmt.Dec(o.TargetCycle.TotalSeconds, "0.#"))</span></td>
-                        <td class="num"><strong>@Fmt.Percent(s.CurrentShift?.Oee)</strong></td>
-                        <td class="num">@Fmt.Percent(s.CurrentShift?.EffectiveAvailability)</td>
-                        <td class="num">@Fmt.Percent(s.CurrentShift?.Performance)</td>
-                        <td class="num">@Fmt.Number(s.CurrentShift?.Produced ?? 0)</td>
+                        <td class="num">@(r.LastCycleSeconds is { } c ? Fmt.Dec(c, "0.0") : "–")<span class="caption"> / @(r.TargetCycleSeconds is { } tc ? Fmt.Dec(tc, "0.#") : "–")</span></td>
+                        <td class="num"><strong>@Fmt.Percent(r.Oee)</strong></td>
+                        <td class="num">@Fmt.Percent(r.Availability)</td>
+                        <td class="num">@Fmt.Percent(r.Performance)</td>
+                        <td class="num">@Fmt.Number(r.PartsShift)</td>
                         <td class="caption">@r.Worker</td>
-                        <td class="wrap">@foreach (var i in r.View.Issues) { <div class="issue @MachineView.Css(i.Level)">@i.Text</div> }</td>
+                        <td class="wrap">@foreach (var i in r.Issues) { <div class="issue @MachineView.Css(i.Level)">@i.Text</div> }</td>
                     </tr>
                 }
             </tbody>
@@ -81,8 +74,6 @@
 </section>
 
 @code {
-    private sealed record Row(MachineView View, string Group, long Good, string? Worker, IReadOnlyList<string?> Others);
-
     private static readonly (string Key, string Label, bool Num)[] Columns =
     [
         ("machine", "Arbeitsplatz", false), ("state", "Zustand", false), ("order", "Auftrag", false),
@@ -90,52 +81,26 @@
         ("oee", "OEE", true), ("avail", "Verf.", true), ("perf", "Leist.", true), ("parts", "Teile Schicht", true), ("worker", "Werker", false),
     ];
 
-    private string selection = "*";
+    private string selection = Selection.All;
     private string filter = "all";
     private string sort = "machine";
     private bool desc;
-    private List<Row> rows = [];
+    private IReadOnlyList<OverviewRow> rows = [];
     private Timer? timer;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
-        Load();
-        timer = new Timer(_ => InvokeAsync(() =>
+        await Load();
+        timer = new Timer(_ => InvokeAsync(async () =>
         {
-            Load();
+            await Load();
             StateHasChanged();
         }), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
     }
 
     public void Dispose() => timer?.Dispose();
 
-    private void Load()
-    {
-        var ids = MachineSelect.Resolve(selection, Data, Groups).Select(m => m.Id).ToHashSet();
-        var tree = Groups.Tree();
-        var views = Views.All(StatusService.All().Where(s => ids.Contains(s.Machine.Id)));
-        rows = [.. views.Select(v =>
-        {
-            var o = v.Status.ActiveOrder;
-            long good = 0;
-            if (o is not null)
-            {
-                try
-                {
-                    good = Kpis.ForOrder(o.Id).Quantities.Good;
-                }
-                catch (IncludisException)
-                {
-                }
-            }
-
-            var lastEvent = Data.OrderEvents.All().Where(e => e.MachineId == v.Status.Machine.Id && e.UserId is not null).MaxBy(e => e.Timestamp);
-            var worker = lastEvent?.UserId is { } u && o is not null && lastEvent.OrderId == o.Id ? Data.Users.Get(u)?.DisplayName : null;
-            var others = o is null ? [] : Orders.ActiveWorkplaces(o.Id).Where(w => w != v.Status.Machine.Id).Select(w => Data.Machines.Get(w)?.Number).ToList();
-            var group = tree.FirstOrDefault(n => n.Group.MachineIds.Contains(v.Status.Machine.Id))?.Group.Name ?? string.Empty;
-            return new Row(v, group, good, worker, others);
-        })];
-    }
+    private async Task Load() => rows = await Api.OverviewAsync(selection);
 
     private void Sort(string key)
     {
@@ -143,23 +108,22 @@
         sort = key;
     }
 
-    private IEnumerable<Row> Sorted(IEnumerable<Row> source)
+    private IEnumerable<OverviewRow> Sorted(IEnumerable<OverviewRow> source)
     {
-        Func<Row, object?> k = sort switch
+        Func<OverviewRow, object?> k = sort switch
         {
-            "group" => r => r.Group,
-            "state" => r => (int)r.View.StateLevel * 10 + (r.View.Status.IsRunning ? 0 : 1),
-            "order" => r => r.View.Status.ActiveOrder?.Number,
-            "target" => r => r.View.Status.ActiveOrder?.TargetQuantity ?? -1,
+            "state" => r => (int)r.StateLevel * 10 + (r.Running ? 0 : 1),
+            "order" => r => r.OrderNumber,
+            "target" => r => r.TargetQuantity ?? -1,
             "good" => r => r.Good,
-            "progress" => r => r.View.Status.ActiveOrder is { TargetQuantity: > 0 } o ? (double)r.Good / o.TargetQuantity : -1,
-            "cycle" => r => r.View.Status.LastCycleSeconds ?? -1,
-            "oee" => r => r.View.Status.CurrentShift?.Oee ?? -1,
-            "avail" => r => r.View.Status.CurrentShift?.EffectiveAvailability ?? -1,
-            "perf" => r => r.View.Status.CurrentShift?.Performance ?? -1,
-            "parts" => r => r.View.Status.CurrentShift?.Produced ?? -1,
+            "progress" => r => r.Progress ?? -1,
+            "cycle" => r => r.LastCycleSeconds ?? -1,
+            "oee" => r => r.Oee ?? -1,
+            "avail" => r => r.Availability ?? -1,
+            "perf" => r => r.Performance ?? -1,
+            "parts" => r => r.PartsShift,
             "worker" => r => r.Worker,
-            _ => r => r.View.Status.Machine.Number,
+            _ => r => r.Number,
         };
         return desc ? source.OrderByDescending(k) : source.OrderBy(k);
     }

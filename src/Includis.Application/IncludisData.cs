@@ -139,6 +139,12 @@ public sealed class IncludisData(IRepositoryFactory repositories, ISignalStore s
 
     public IRepository<ErpFeedback> ErpFeedbacks { get; } = repositories.For<ErpFeedback>();
 
+    public IRepository<Material> Materials { get; } = repositories.For<Material>();
+
+    public IRepository<MaterialDelivery> Deliveries { get; } = repositories.For<MaterialDelivery>();
+
+    public IRepository<MaterialLot> Lots { get; } = repositories.For<MaterialLot>();
+
     public ISignalStore Signals { get; } = signals;
 
     public SystemSettings Settings => settings.Get(SystemSettings.SingletonId) ?? new SystemSettings(SystemSettings.SingletonId);

@@ -104,16 +104,43 @@ public static class ServiceSetup
             .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys")));
         builder.Services.AddHostedService<AlertWorker>();
 
-        builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+        builder.Services.ConfigureHttpJsonOptions(o => Contracts.IncludisJson.Configure(o.SerializerOptions));
 
+        // Backend für alle Oberflächen; die Blazor-Server-Seiten rufen es direkt, WebAssembly und App über HTTP.
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddScoped<Backend.Caller>();
+        builder.Services.AddScoped<Backend.ShopfloorBackend>();
+        builder.Services.AddScoped<Contracts.IShopfloorApi>(sp => sp.GetRequiredService<Backend.ShopfloorBackend>());
+        builder.Services.AddSingleton<MaterialService>();
+        builder.Services.AddScoped<Contracts.IMaterialApi, Backend.MaterialBackend>();
+
+        // Cookie für die Blazor-Server-Seiten, Token für API, WebAssembly und App; API-Schlüssel prüft der API-Filter.
         builder.Services
-            .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+            .AddAuthentication(o =>
+            {
+                o.DefaultScheme = Backend.BackendEndpoints.SmartScheme;
+                o.DefaultChallengeScheme = Backend.BackendEndpoints.SmartScheme;
+            })
+            .AddPolicyScheme(Backend.BackendEndpoints.SmartScheme, "Cookie oder Token", o => o.ForwardDefaultSelector = ctx =>
+                ctx.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                    && !Api.ApiEndpoints.IsValidKey(ctx.Request, options)
+                    ? Backend.BackendEndpoints.TokenScheme
+                    : CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(o =>
             {
                 o.LoginPath = "/anmelden";
                 o.AccessDeniedPath = "/anmelden";
                 o.ExpireTimeSpan = TimeSpan.FromHours(12);
                 o.SlidingExpiration = true;
+
+                // Die API antwortet mit 401/403 statt auf die Anmeldeseite umzuleiten.
+                o.Events.OnRedirectToLogin = ctx => ApiOrRedirect(ctx, StatusCodes.Status401Unauthorized);
+                o.Events.OnRedirectToAccessDenied = ctx => ApiOrRedirect(ctx, StatusCodes.Status403Forbidden);
+            })
+            .AddBearerToken(Backend.BackendEndpoints.TokenScheme, o =>
+            {
+                o.BearerTokenExpiration = TimeSpan.FromHours(1);
+                o.RefreshTokenExpiration = TimeSpan.FromDays(14);
             });
         builder.Services.AddAuthorization(o =>
         {
@@ -124,6 +151,20 @@ public static class ServiceSetup
         });
         builder.Services.AddCascadingAuthenticationState();
         return builder;
+    }
+
+    private static Task ApiOrRedirect(Microsoft.AspNetCore.Authentication.RedirectContext<CookieAuthenticationOptions> ctx, int status)
+    {
+        if (ctx.Request.Path.StartsWithSegments("/api"))
+        {
+            ctx.Response.StatusCode = status;
+        }
+        else
+        {
+            ctx.Response.Redirect(ctx.RedirectUri);
+        }
+
+        return Task.CompletedTask;
     }
 
     /// <summary>Grunddaten anlegen; ein erzeugtes Startkennwort wird einmalig geloggt.</summary>
@@ -185,6 +226,9 @@ public static class ClaimNames
 {
     public const string Activity = "includis:activity";
     public const string Language = "includis:language";
+
+    /// <summary>Anmeldung am Werkstatt-Terminal (Personalnummer, Ausweis oder Terminal-Kennwort).</summary>
+    public const string Terminal = "includis:terminal";
 }
 
 /// <summary>Jede Minute: ungebuchte Stillstände, fällige Wartung, ERP-Rückmeldungen, fällige Berichte.</summary>

@@ -105,6 +105,12 @@ public static class Seed
             data.Roles.Save(new Role(Guid.NewGuid(), "Auswertung", [Activities.ReportsView]));
         }
 
+        // Neue Tätigkeiten aus Updates bekommt die Rolle „Administrator“ automatisch.
+        if (data.Roles.All().FirstOrDefault(r => r.Name == "Administrator") is { } adminRoleNow && Activities.All.Except(adminRoleNow.Activities).Any())
+        {
+            data.Roles.Save(adminRoleNow with { Activities = [.. adminRoleNow.Activities.Union(Activities.All)] });
+        }
+
         if (data.Users.All().Count == 0)
         {
             createdPassword = string.IsNullOrWhiteSpace(adminPassword) ? Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(9)) : adminPassword;

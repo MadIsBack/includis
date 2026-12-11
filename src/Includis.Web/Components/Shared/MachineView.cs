@@ -1,17 +1,9 @@
 using Includis.Application;
+using Includis.Contracts;
 using Includis.Core.Domain;
 using Includis.Core.Time;
 
 namespace Includis.Web.Components.Shared;
-
-/// <summary>Stufen nach ISA-101: Farbe nur ab Warnung, immer mit Form und Text.</summary>
-public enum Level
-{
-    Normal,
-    Info,
-    Warning,
-    Alarm,
-}
 
 /// <summary>Auffälligkeit an einer Maschine.</summary>
 public sealed record Issue(Level Level, string Text);

@@ -20,6 +20,8 @@ public static class Activities
     public const string SettingsEdit = "einstellungen.bearbeiten";
     public const string ToolReset = "werkzeug.zuruecksetzen";
     public const string OrderImport = "auftrag.importieren";
+    public const string MaterialReceive = "material.vereinnahmen";
+    public const string MaterialRelease = "material.freigeben";
 
     /// <summary>Anzeigename einer Tätigkeit in der Oberfläche.</summary>
     public static string DisplayName(string activity) => activity switch
@@ -38,13 +40,15 @@ public static class Activities
         UsersManage => "Benutzer verwalten",
         SettingsEdit => "Einstellungen bearbeiten",
         ToolReset => "Werkzeugwechsel buchen",
+        MaterialReceive => "Materiallieferungen buchen",
+        MaterialRelease => "Chargen sperren und freigeben",
         _ => activity,
     };
 
     public static IReadOnlyList<string> All { get; } =
     [
         OrderSetup, OrderStart, OrderInterrupt, OrderFinish, OrderEdit, OrderImport, ScrapBook, DowntimeBook,
-        MasterDataEdit, CalendarEdit, ReportsView, UsersManage, SettingsEdit, ToolReset,
+        MasterDataEdit, CalendarEdit, ReportsView, UsersManage, SettingsEdit, ToolReset, MaterialReceive, MaterialRelease,
     ];
 }
 

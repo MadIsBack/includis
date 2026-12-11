@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- API-Client in C# für Blazor WebAssembly, die spätere App und Werkzeuge. Nur HttpClient, kein NuGet. -->
+  <PropertyGroup>
+    <RootNamespace>Includis.Client</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Includis.Contracts\Includis.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

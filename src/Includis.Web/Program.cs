@@ -1,5 +1,6 @@
 using Includis.Application;
 using Includis.Web.Api;
+using Includis.Web.Backend;
 using Includis.Web.Components;
 using Includis.Web.Setup;
 
@@ -29,11 +30,28 @@ app.Use(async (context, next) =>
     catch (IncludisException ex) when (context.Request.Path.StartsWithSegments("/api") && !context.Response.HasStarted)
     {
         context.Response.StatusCode = StatusCodes.Status400BadRequest;
-        await context.Response.WriteAsJsonAsync(new { error = ex.Message });
+        await context.Response.WriteAsJsonAsync(new Includis.Contracts.ApiError(ex.Message));
+    }
+    catch (Includis.Web.Backend.ForbiddenException ex) when (context.Request.Path.StartsWithSegments("/api") && !context.Response.HasStarted)
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await context.Response.WriteAsJsonAsync(new Includis.Contracts.ApiError(ex.Message));
     }
 });
 
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+
+// Die API antwortet mit ihrem eigenen Statuscode, nie mit der Fehlerseite.
+app.Use((context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api")
+        && context.Features.Get<Microsoft.AspNetCore.Diagnostics.IStatusCodePagesFeature>() is { } pages)
+    {
+        pages.Enabled = false;
+    }
+
+    return next(context);
+});
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -42,6 +60,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapAccountEndpoints();
 app.MapIncludisApi();
+app.MapBackend();
 app.MapMcp();
 DocumentLinks.Map(app);
 app.MapRazorComponents<App>()
