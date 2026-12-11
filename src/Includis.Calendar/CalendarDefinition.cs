@@ -5,10 +5,19 @@ namespace Includis.Calendar;
 /// <summary>Pause in einer gespeicherten Schichtdefinition.</summary>
 public sealed record BreakEntry(TimeOnly Start, int Minutes);
 
+/// <summary>
+/// Schicht an einem Wochentag: läuft an diesem Tag, optional mit abweichenden Zeiten
+/// (z. B. Spätschicht freitags nur bis 18:00).
+/// </summary>
+public sealed record ShiftDayEntry(DayOfWeek Day, TimeOnly? Start = null, TimeOnly? End = null);
+
 /// <summary>Schicht in einer gespeicherten Kalenderdefinition.</summary>
 public sealed record ShiftEntry(string Name, TimeOnly Start, TimeOnly End)
 {
     public List<BreakEntry> Breaks { get; init; } = [];
+
+    /// <summary>Wochentage, an denen die Schicht läuft; leer = an allen Arbeitstagen mit den Standardzeiten.</summary>
+    public List<ShiftDayEntry> Days { get; init; } = [];
 }
 
 /// <summary>
@@ -38,6 +47,7 @@ public sealed record CalendarDefinition(Guid Id, Guid PlantId, string Name) : IE
         [.. Shifts.Select(s => new ShiftDefinition(s.Name, s.Start, s.End)
         {
             Breaks = [.. s.Breaks.Select(b => new BreakDefinition(b.Start, TimeSpan.FromMinutes(b.Minutes)))],
+            Days = s.Days.Count == 0 ? null : s.Days.ToDictionary(d => d.Day, d => (d.Start ?? s.Start, d.End ?? s.End)),
         })])
     {
         WorkingDays = new HashSet<DayOfWeek>(WorkingDays),

@@ -11,20 +11,25 @@
     var now = Time.GetUtcNow();
     var tz = Data.Plants.All().Select(p => TimeZoneInfo.FindSystemTimeZoneById(p.TimeZoneId)).FirstOrDefault() ?? TimeZoneInfo.Local;
     var nowLocal = TimeZoneInfo.ConvertTime(now, tz);
-    var start = now.AddHours(-(nowLocal.Hour % 2 == 0 ? 0 : 1)).AddMinutes(-nowLocal.Minute);
+    var start = now.AddHours(-(nowLocal.Hour % 2 == 0 ? 0 : 1)).AddMinutes(-nowLocal.Minute).AddSeconds(-nowLocal.Second).AddDays(offset);
     var end = start.AddDays(days);
     var span = (end - start).TotalMinutes;
     string X(DateTimeOffset t) => Math.Clamp((t - start).TotalMinutes / span * 100, 0, 100).ToString("0.###", Inv);
     string W(DateTimeOffset a, DateTimeOffset b) => Math.Max(0.3, (Clamp(b, start, end) - Clamp(a, start, end)).TotalMinutes / span * 100).ToString("0.###", Inv);
     var plans = Data.Machines.All().OrderBy(m => m.Number).Select(m => (Machine: m, Slots: Schedule.Plan(m.Id))).ToList();
     var late = plans.Sum(p => p.Slots.Count(s => s.Late));
-    var tickHours = days <= 1 ? 2 : days <= 3 ? 6 : days <= 7 ? 12 : 24;
+    var tickHours = days <= 1 ? 2 : days <= 3 ? 6 : days <= 7 ? 12 : days <= 14 ? 24 : 48;
 }
 
 <PageHeader Title="Plantafel" Description="@($"Reihenfolge der Aufträge je Maschine. Termine aus Werkskalender und Solllaufzeit bei erwarteter Leistung {Fmt.Percent(Data.Settings.PlanningPerformance)}, plus Rüstzeit.")">
     <Actions>
+        <div class="btn-group" role="group" aria-label="Zeitraum verschieben">
+            <button class="btn btn-outline-secondary" title="früher" @onclick="() => offset -= Math.Max(1, days / 2)">◀</button>
+            <button class="btn btn-outline-secondary" disabled="@(offset == 0)" @onclick="() => offset = 0">Jetzt</button>
+            <button class="btn btn-outline-secondary" title="später" @onclick="() => offset += Math.Max(1, days / 2)">▶</button>
+        </div>
         <div class="btn-group" role="group" aria-label="Sichtbereich">
-            @foreach (var d in new[] { 1, 3, 7, 14 })
+            @foreach (var d in new[] { 1, 3, 7, 14, 30 })
             {
                 <button class="btn btn-outline-secondary" style="@(days == d ? "background: var(--brand-bg); border-color: var(--brand); color: var(--brand)" : string.Empty)" @onclick="() => days = d">@(d == 1 ? "1 Tag" : $"{d} Tage")</button>
             }
@@ -146,6 +151,7 @@
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private int days = 3;
+    private int offset;
     private bool canEdit;
     private string? message;
     private bool isError;

@@ -12,6 +12,7 @@
 <PageHeader Title="Leitstand" Description="Laufende Schicht, alle Maschinen. Farbe erscheint nur, wo etwas zu tun ist. Aktualisiert alle 10 Sekunden.">
     <Actions>
         <div style="min-width: 260px"><MachineSelect @bind-Value="selection" OnChanged="Load" /></div>
+        <button class="btn btn-outline-secondary @(compact ? "active" : string.Empty)" @onclick="ToggleCompact">@(compact ? "Ausführlich" : "Alle auf einen Blick")</button>
         <a class="btn btn-outline-secondary" href="laufzeiten">Laufzeiten</a>
         <a class="btn btn-outline-secondary" href="uebersicht">Als Tabelle</a>
     </Actions>
@@ -48,6 +49,23 @@ else
         </div>
     </div>
 
+    @if (compact)
+    {
+        <div class="hmi-compact">
+            @foreach (var v in views)
+            {
+                var s = v.Status;
+                var k = s.CurrentShift;
+                <a class="cmp is-@MachineView.Css(v.Level) @(s.IsRunning ? "run" : "stop")" href="werkstatt?maschine=@s.Machine.Number" title="@s.Machine.Name · @v.StateText">
+                    <span class="no">@s.Machine.Number</span>
+                    <span class="st">@v.StateText</span>
+                    <span class="ord">@(s.ActiveOrder?.Number ?? "kein Auftrag")</span>
+                    <span class="oee">@(k?.Oee is { } oee ? Fmt.Dec(oee * 100, "0") + " %" : "–")</span>
+                </a>
+            }
+        </div>
+    }
+    else
     {
         @foreach (var group in views.GroupBy(v => displayGroup.GetValueOrDefault(v.Status.Machine.Id, (999, "Ohne Gruppe"))).OrderBy(g => g.Key.Item1))
         {
@@ -109,13 +127,18 @@ else
             </section>
         }
     }
-    }
 }
 
 @code {
     private IReadOnlyList<MachineView>? views;
     private Timer? timer;
     private string selection = "*";
+    private bool compact;
+
+    [SupplyParameterFromQuery(Name = "ansicht")]
+    public string? View { get; set; }
+
+    private void ToggleCompact() => compact = !compact;
     private Dictionary<Guid, (int, string)> displayGroup = [];
 
     private void Load()
@@ -133,6 +156,7 @@ else
 
     protected override void OnInitialized()
     {
+        compact = View == "kompakt";
         Load();
         timer = new Timer(_ => InvokeAsync(() =>
         {

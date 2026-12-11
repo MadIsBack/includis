@@ -29,34 +29,64 @@
             <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" @bind="name" /></div>
             <div class="col-md-3"><label class="form-label">Werk</label>
                 <select class="form-select" @bind="plantId">@foreach (var p in Data.Plants.All()) { <option value="@p.Id">@p.Name</option> }</select></div>
-            <div class="col-md-2"><label class="form-label">Produktionstag ab</label><input class="form-control" type="time" @bind="dayStart" /></div>
-        </div>
-
-        <h2 class="h6">Arbeitstage</h2>
-        <div class="d-flex gap-3 mb-3">
-            @foreach (var d in WeekDays)
-            {
-                <label class="form-check-label"><input class="form-check-input me-1" type="checkbox" checked="@days.Contains(d.Day)" @onchange="e => Toggle(d.Day, (bool)e.Value!)" />@d.Name</label>
-            }
+            <div class="col-md-2"><label class="form-label">Produktionstag ab</label><select class="form-select" @bind="DayStartText">@foreach (var t in Times) { <option value="@t">@t</option> }</select></div>
         </div>
 
         <h2 class="h6">Schichten</h2>
-        <table class="table table-sm align-middle">
-            <thead><tr><th>Name</th><th>Beginn</th><th>Ende</th><th>Pausen (Beginn und Minuten, z. B. „09:00 15; 12:00 30“)</th><th></th></tr></thead>
-            <tbody>
-                @foreach (var s in shifts)
-                {
-                    <tr>
-                        <td><input class="form-control form-control-sm" @bind="s.Name" /></td>
-                        <td><input class="form-control form-control-sm" type="time" @bind="s.Start" /></td>
-                        <td><input class="form-control form-control-sm" type="time" @bind="s.End" /></td>
-                        <td><input class="form-control form-control-sm" @bind="s.Breaks" /></td>
-                        <td><button class="btn btn-sm btn-link text-danger" @onclick="() => shifts.Remove(s)">entfernen</button></td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-        <button class="btn btn-sm btn-outline-secondary mb-3 w-auto" @onclick="() => shifts.Add(new ShiftRow())">Schicht hinzufügen</button>
+        <p class="form-text mt-0">Je Schicht die Wochentage ankreuzen, an denen sie läuft. Weicht ein Tag ab (z. B. Spätschicht freitags nur bis 18:00), dort Beginn oder Ende ändern.</p>
+        @foreach (var sh in shifts)
+        {
+            <div class="border rounded p-3 mb-3 bg-white">
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" @bind="sh.Name" /></div>
+                    <div class="col-md-2"><label class="form-label">Beginn</label><select class="form-select" @bind="sh.StartText">@foreach (var t in Times) { <option value="@t">@t</option> }</select></div>
+                    <div class="col-md-2"><label class="form-label">Ende</label><select class="form-select" @bind="sh.EndText">@foreach (var t in Times) { <option value="@t">@t</option> }</select></div>
+                    <div class="col-md-4 text-end"><button class="btn btn-sm btn-link text-danger" @onclick="() => shifts.Remove(sh)">Schicht entfernen</button></div>
+                </div>
+                <table class="table table-sm align-middle mt-2 mb-2 w-auto">
+                    <thead><tr><th></th>@foreach (var d in WeekDays) { <th class="text-center">@d.Name</th> }</tr></thead>
+                    <tbody>
+                        <tr>
+                            <td class="caption">läuft</td>
+                            @foreach (var d in WeekDays)
+                            {
+                                var day = sh.Days[d.Day];
+                                <td class="text-center"><input class="form-check-input" type="checkbox" @bind="day.On" aria-label="@sh.Name @d.Name" /></td>
+                            }
+                        </tr>
+                        <tr>
+                            <td class="caption">Beginn</td>
+                            @foreach (var d in WeekDays)
+                            {
+                                var day = sh.Days[d.Day];
+                                <td>@if (day.On) { <select class="form-select form-select-sm" style="width: 92px" @bind="day.StartText"><option value="">@sh.StartText</option>@foreach (var t in Times) { <option value="@t">@t</option> }</select> }</td>
+                            }
+                        </tr>
+                        <tr>
+                            <td class="caption">Ende</td>
+                            @foreach (var d in WeekDays)
+                            {
+                                var day = sh.Days[d.Day];
+                                <td>@if (day.On) { <select class="form-select form-select-sm" style="width: 92px" @bind="day.EndText"><option value="">@sh.EndText</option>@foreach (var t in Times) { <option value="@t">@t</option> }</select> }</td>
+                            }
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="caption">Pausen:</span>
+                    @foreach (var br in sh.Breaks)
+                    {
+                        <span class="d-inline-flex align-items-center gap-1 border rounded px-2 py-1">
+                            <select class="form-select form-select-sm" style="width: 92px" @bind="br.StartText" aria-label="Beginn der Pause">@foreach (var t in Times) { <option value="@t">@t</option> }</select>
+                            <select class="form-select form-select-sm" style="width: 92px" @bind="br.Minutes" aria-label="Dauer der Pause">@foreach (var m in BreakMinutes) { <option value="@m">@m min</option> }</select>
+                            <button class="btn btn-sm btn-link text-danger p-0" aria-label="Pause entfernen" @onclick="() => sh.Breaks.Remove(br)">✕</button>
+                        </span>
+                    }
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => sh.Breaks.Add(new BreakRow { Start = sh.Start.AddHours(3), Minutes = 15 })">Pause hinzufügen</button>
+                </div>
+            </div>
+        }
+        <button class="btn btn-sm btn-outline-secondary mb-3 w-auto" @onclick="AddShift">Schicht hinzufügen</button>
 
         <h2 class="h6">Ausnahmen (Feiertage, Betriebsruhe, freie Schichten)</h2>
         <table class="table table-sm align-middle w-auto">
@@ -79,7 +109,28 @@
 }
 
 @code {
-    private sealed class ShiftRow { public string Name { get; set; } = "Neue Schicht"; public TimeOnly Start { get; set; } = new(6, 0); public TimeOnly End { get; set; } = new(14, 0); public string? Breaks { get; set; } }
+    private sealed class DayRow { public bool On { get; set; } = true; public TimeOnly? Start; public TimeOnly? End; public string StartText { get => Start?.ToString("HH:mm") ?? ""; set => Start = Parse(value); } public string EndText { get => End?.ToString("HH:mm") ?? ""; set => End = Parse(value); } }
+    private sealed class BreakRow { public TimeOnly Start; public int Minutes { get; set; } = 15; public string StartText { get => Start.ToString("HH:mm"); set => Start = Parse(value) ?? Start; } }
+
+    private sealed class ShiftRow
+    {
+        public string Name { get; set; } = "Neue Schicht";
+        public TimeOnly Start = new(6, 0);
+        public TimeOnly End = new(14, 0);
+        public string StartText { get => Start.ToString("HH:mm"); set => Start = Parse(value) ?? Start; }
+        public string EndText { get => End.ToString("HH:mm"); set => End = Parse(value) ?? End; }
+        public Dictionary<DayOfWeek, DayRow> Days = Enum.GetValues<DayOfWeek>().ToDictionary(d => d, d => new DayRow { On = d is not (DayOfWeek.Saturday or DayOfWeek.Sunday) });
+        public List<BreakRow> Breaks = [];
+    }
+
+    private static TimeOnly? Parse(string? text) => TimeOnly.TryParse(text, out var t) ? t : null;
+
+    /// <summary>Uhrzeiten zur Auswahl im Viertelstundentakt.</summary>
+    private static readonly string[] Times = [.. Enumerable.Range(0, 96).Select(i => new TimeOnly(0, 0).AddMinutes(i * 15).ToString("HH:mm"))];
+
+    private static readonly int[] BreakMinutes = [5, 10, 15, 20, 25, 30, 45, 60];
+
+    private void AddShift() => shifts.Add(new ShiftRow());
     private sealed class ExceptionRow { public DateTime Day { get; set; } public string? Shift { get; set; } }
 
     private static readonly (DayOfWeek Day, string Name)[] WeekDays =
@@ -93,7 +144,8 @@
     private string name = string.Empty;
     private Guid plantId;
     private TimeOnly dayStart;
-    private HashSet<DayOfWeek> days = [];
+
+    private string DayStartText { get => dayStart.ToString("HH:mm"); set => dayStart = Parse(value) ?? dayStart; }
     private List<ShiftRow> shifts = [];
     private List<ExceptionRow> exceptions = [];
     private string? message;
@@ -116,11 +168,21 @@
         name = calendar.Name;
         plantId = calendar.PlantId;
         dayStart = calendar.ProductionDayStart;
-        days = [.. calendar.WorkingDays];
+        var working = calendar.WorkingDays.ToHashSet();
         shifts = [.. calendar.Shifts.Select(s => new ShiftRow
         {
             Name = s.Name, Start = s.Start, End = s.End,
-            Breaks = string.Join("; ", s.Breaks.Select(b => $"{b.Start:HH\\:mm} {b.Minutes}")),
+            Days = Enum.GetValues<DayOfWeek>().ToDictionary(d => d, d =>
+            {
+                if (s.Days.Count == 0)
+                {
+                    return new DayRow { On = working.Contains(d) };
+                }
+
+                var entry = s.Days.FirstOrDefault(x => x.Day == d);
+                return entry is null ? new DayRow { On = false } : new DayRow { On = working.Contains(d), Start = entry.Start, End = entry.End };
+            }),
+            Breaks = [.. s.Breaks.Select(b => new BreakRow { Start = b.Start, Minutes = b.Minutes })],
         })];
         exceptions = [.. calendar.Exceptions.Where(e => e.IsOff).Select(e => new ExceptionRow { Day = e.ProductionDay.ToDateTime(TimeOnly.MinValue), Shift = e.ShiftName })];
     }
@@ -134,18 +196,6 @@
         Load();
     }
 
-    private void Toggle(DayOfWeek day, bool on)
-    {
-        if (on)
-        {
-            days.Add(day);
-        }
-        else
-        {
-            days.Remove(day);
-        }
-    }
-
     private void Save()
     {
         Data.Calendars.Save(calendar! with
@@ -153,17 +203,17 @@
             Name = name,
             PlantId = plantId,
             ProductionDayStart = dayStart,
-            WorkingDays = [.. days],
-            Shifts = [.. shifts.Select(s => new ShiftEntry(s.Name, s.Start, s.End) { Breaks = ParseBreaks(s.Breaks) })],
+            // Arbeitstage = alle Tage, an denen mindestens eine Schicht läuft.
+            WorkingDays = [.. Enum.GetValues<DayOfWeek>().Where(d => shifts.Any(s => s.Days[d].On))],
+            Shifts = [.. shifts.Select(s => new ShiftEntry(s.Name, s.Start, s.End)
+            {
+                Breaks = [.. s.Breaks.OrderBy(b => b.Start).Select(b => new BreakEntry(b.Start, b.Minutes))],
+                Days = [.. s.Days.Where(d => d.Value.On).Select(d => new ShiftDayEntry(d.Key, d.Value.Start, d.Value.End))],
+            })],
             Exceptions = [.. exceptions.Select(e => new CalendarException(DateOnly.FromDateTime(e.Day), string.IsNullOrEmpty(e.Shift) ? null : e.Shift, true))],
         });
         message = "Kalender gespeichert.";
     }
 
-    private static List<BreakEntry> ParseBreaks(string? text) =>
-        [.. (text ?? string.Empty)
-            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(p => p.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            .Where(p => p.Length == 2 && TimeOnly.TryParse(p[0], out _) && int.TryParse(p[1], out _))
-            .Select(p => new BreakEntry(TimeOnly.Parse(p[0]), int.Parse(p[1])))];
+
 }
