@@ -97,5 +97,8 @@
   "terminal.setupReason": "Art des Rüstens",
   "terminal.modeOptimization": "Optimieren läuft",
   "terminal.modeSampling": "Mustern läuft",
-  "terminal.withoutOrder": "ohne Auftrag"
+  "terminal.withoutOrder": "ohne Auftrag",
+  "terminal.confirmFinish": "Auftrag wirklich beenden:",
+  "terminal.confirmLeave": "Wirklich vom Auftrag abmelden:",
+  "terminal.finishHint": "Beenden nimmt den Auftrag sofort von der Maschine. Wird noch abgerüstet, zuerst „Abrüsten“ wählen."
 }
