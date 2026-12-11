@@ -61,5 +61,11 @@
   "terminal.tasks": "Otwarte zadania",
   "terminal.taskDone": "Wykonane",
   "terminal.quantities": "Księgowanie ilości",
-  "terminal.book": "Zaksięguj"
+  "terminal.book": "Zaksięguj",
+  "terminal.setupState": "Stan przezbrojenia",
+  "terminal.cavities": "Gniazda",
+  "terminal.parallel": "Równolegle",
+  "terminal.addTool": "Dodaj narzędzie",
+  "terminal.apply": "Zastosuj",
+  "terminal.activeOrders": "Aktywne zlecenia"
 }

@@ -17,6 +17,8 @@ O.E.E. [%] = Verfügbarkeit [%] × Leistung [%] × Qualität [%]
 
 Stillstände beeinflussen nie die Leistung, nur die Verfügbarkeit.
 
+Wechseln die Kavitäten im Auftrag (z. B. 8 → 7), zählt jeder Abschnitt mit seinen Kavitäten: Produziert = Σ Hübe × jeweilige Kavitäten. Laufen mehrere Aufträge parallel aus einem Rüstzustand, teilen sie sich die Hübe: Die theoretische Laufzeit zählt jeden Hub einmal, je Auftrag mit seinem Anteil an den Kavitäten (Soll-Takt × Hübe × Kavitäten des Auftrags / Kavitäten gesamt). So bleibt die Leistung je Maschine richtig.
+
 ## Verfügbarkeit: zwei Sichten
 
 | Kennzahl | Formel | Aussage |

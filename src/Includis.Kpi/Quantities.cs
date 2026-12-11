@@ -33,6 +33,15 @@ public sealed record OrderQuantities(long Strokes, int Multiplier, TimeSpan Targ
     public long TransferredSetupParts { get; init; }
 
     /// <summary>
+    /// Produzierte Teile, wenn sich die Kavitäten im Zeitraum geändert haben (Σ Hübe × jeweilige Kavitäten);
+    /// <c>null</c> = <see cref="Strokes"/> × <see cref="Multiplier"/>.
+    /// </summary>
+    public long? ProducedParts { get; init; }
+
+    /// <summary>Teile aus dem Rüsten bei wechselnden Kavitäten; <c>null</c> = <see cref="SetupStrokes"/> × <see cref="Multiplier"/>.</summary>
+    public long? SetupParts { get; init; }
+
+    /// <summary>
     /// Umlauf(bestand): produzierte Menge, die noch nicht als Gut oder Ausschuss verbucht ist.
     /// Wird nur verwendet, solange keine Gutmenge gemeldet ist.
     /// </summary>
@@ -64,7 +73,7 @@ public static class QuantityCalculator
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(q.Multiplier, 1);
 
-        var setupParts = q.SetupStrokes * q.Multiplier;
+        var setupParts = q.SetupParts ?? q.SetupStrokes * q.Multiplier;
         if (q.TransferredSetupParts < 0 || q.TransferredSetupParts > setupParts)
         {
             throw new ArgumentOutOfRangeException(
@@ -72,7 +81,7 @@ public static class QuantityCalculator
                 "Es können nur so viele Anfahrteile übernommen werden, wie im Rüsten gezählt wurden.");
         }
 
-        var produced = q.Strokes * q.Multiplier;
+        var produced = q.ProducedParts ?? q.Strokes * q.Multiplier;
         var scrap = mode switch
         {
             ScrapMode.Booked => q.BookedScrap,

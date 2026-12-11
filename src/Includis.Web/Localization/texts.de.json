@@ -83,5 +83,11 @@
   "terminal.noOpenOrders": "Keine offenen Aufträge",
   "terminal.join": "Mitfertigen",
   "terminal.invalidQuantity": "Bitte eine gültige Menge eingeben.",
-  "terminal.next": "Als Nächstes"
+  "terminal.next": "Als Nächstes",
+  "terminal.setupState": "Rüstzustand",
+  "terminal.cavities": "Kavitäten",
+  "terminal.parallel": "Parallel dazu",
+  "terminal.addTool": "Werkzeug dazu",
+  "terminal.apply": "Übernehmen",
+  "terminal.activeOrders": "Aktive Aufträge"
 }

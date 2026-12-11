@@ -114,27 +114,29 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
         }
         else
         {
-            var strokes = 0L;
-            var setupStrokes = 0L;
+            var production = default(Count);
+            var setup = default(Count);
             foreach (var s in segments)
             {
-                var count = StrokesIn(s.MachineId, s.Interval);
+                var count = CountIn(s.MachineId, order, s.Interval);
                 if (s.Status == OrderStatus.Production)
                 {
-                    strokes += count;
+                    production += count;
                 }
                 else if (s.Status == OrderStatus.Setup)
                 {
-                    setupStrokes += count;
+                    setup += count;
                 }
             }
 
-            quantities = new OrderQuantities(strokes, order.Multiplier, order.TargetCycle, order.TargetQuantity)
+            quantities = new OrderQuantities(production.Strokes, order.Multiplier, order.TargetCycle, order.TargetQuantity)
             {
                 BookedScrap = data.ScrapBookings.Where(b => b.OrderId == orderId).Sum(b => b.Quantity),
                 ReportedGood = order.ReportedGood,
-                SetupStrokes = setupStrokes,
-                TransferredSetupParts = Math.Min(order.TransferredSetupParts, setupStrokes * order.Multiplier),
+                SetupStrokes = setup.Strokes,
+                ProducedParts = production.Parts,
+                SetupParts = setup.Parts,
+                TransferredSetupParts = Math.Min(order.TransferredSetupParts, setup.Parts),
             };
         }
 
@@ -167,6 +169,7 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
 
         var reasons = data.DowntimeReasons.All().ToDictionary(r => r.Id);
         var segments = orders.SegmentsOnMachine(machineId, period);
+        var setups = manual ? [] : orders.Setups.Overlapping(machineId, period);
 
         var setupReason = reasons.Values.FirstOrDefault(r => r.IsSetup);
         var downtimes = data.DowntimeAssignments.Where(a => a.MachineId == machineId && a.Start < period.End && a.End > period.Start)
@@ -207,18 +210,53 @@ public sealed class KpiService(IncludisData data, OrderService orders, TimeProvi
                 continue;
             }
 
-            var strokes = group.Where(s => s.Status == OrderStatus.Production).Sum(s => StrokesIn(machineId, s.Interval, signals));
-            var setupStrokes = group.Where(s => s.Status == OrderStatus.Setup).Sum(s => StrokesIn(machineId, s.Interval, signals));
+            var made = default(Count);
+            var setup = default(Count);
+            foreach (var seg in group)
+            {
+                if (seg.Status == OrderStatus.Production)
+                {
+                    made += CountIn(machineId, order, seg.Interval, signals, setups);
+                }
+                else if (seg.Status == OrderStatus.Setup)
+                {
+                    setup += CountIn(machineId, order, seg.Interval, signals, setups);
+                }
+            }
 
-            production.Add(new ProductionSlice(new OrderQuantities(strokes, order.Multiplier, order.TargetCycle, order.TargetQuantity)
+            production.Add(new ProductionSlice(new OrderQuantities(made.Strokes, order.Multiplier, order.TargetCycle, order.TargetQuantity)
             {
                 BookedScrap = scrap,
-                SetupStrokes = setupStrokes,
-            }));
+                SetupStrokes = setup.Strokes,
+                ProducedParts = made.Parts,
+                SetupParts = setup.Parts,
+            })
+            {
+                Theoretical = TimeSpan.FromTicks((long)made.TheoreticalTicks),
+            });
         }
 
         // Im Zeitraum ist nur gebuchter Ausschuss bekannt; „Produziert − gemeldete Gutmenge“ gilt auftragsbezogen (ForOrder).
         return new MachineKpiInput(period, planned, running, downtimes, reasons, production, ScrapMode.Booked);
+    }
+
+    /// <summary>Hübe, Teile und theoretische Laufzeit eines Auftrags im Abschnitt, geteilt an jedem Wechsel der Kavitäten.</summary>
+    private Count CountIn(Guid machineId, ProductionOrder order, TimeInterval interval, IReadOnlyList<SignalRecord>? preloaded = null, IReadOnlyList<MachineSetup>? setups = null)
+    {
+        var total = default(Count);
+        foreach (var piece in orders.Setups.Pieces(machineId, order, interval, setups))
+        {
+            var strokes = StrokesIn(machineId, piece.Interval, preloaded);
+            // Parallele Aufträge teilen sich die Hübe: jeder bekommt seinen Anteil an der Soll-Zeit.
+            total += new Count(strokes, strokes * piece.Cavities, (double)strokes * order.TargetCycle.Ticks * piece.Cavities / piece.TotalCavities);
+        }
+
+        return total;
+    }
+
+    private readonly record struct Count(long Strokes, long Parts, double TheoreticalTicks)
+    {
+        public static Count operator +(Count a, Count b) => new(a.Strokes + b.Strokes, a.Parts + b.Parts, a.TheoreticalTicks + b.TheoreticalTicks);
     }
 
     private long StrokesIn(Guid machineId, TimeInterval interval, IReadOnlyList<SignalRecord>? preloaded = null) =>

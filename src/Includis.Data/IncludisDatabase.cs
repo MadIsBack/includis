@@ -75,9 +75,14 @@ public static class IncludisDatabase
         // Später gebuchte Auftragsereignisse: Schüsse ab diesem Zeitpunkt dem richtigen Auftrag zuordnen.
         data.Changes.Changed += e =>
         {
-            if (e is OrderEvent ev)
+            switch (e)
             {
-                signals.Relink(ev.MachineId, ev.Timestamp);
+                case OrderEvent ev:
+                    signals.Relink(ev.MachineId, ev.Timestamp);
+                    break;
+                case MachineSetup su:
+                    signals.Relink(su.MachineId, su.ValidTo ?? su.ValidFrom);
+                    break;
             }
         };
         return data;

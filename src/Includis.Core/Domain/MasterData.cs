@@ -48,9 +48,31 @@ public sealed record Machine(
     public double CycleTolerancePlusPercent { get; init; } = 10;
 }
 
-/// <summary>Werkzeug. Der Multiplikator (Kavität) gibt die Teile je Produktionszyklus an.</summary>
+/// <summary>
+/// Werkzeug. <see cref="Multiplier"/> = aktuell laufende Kavitäten (Teile je Hub), <see cref="MaxMultiplier"/> = physikalisch
+/// mögliche. Liefert ein Werkzeug verschiedene Artikel (z. B. links/rechts), stehen die Kavitäten je Artikel in <see cref="Cavities"/>.
+/// </summary>
 public sealed record Tool(Guid Id, Guid PlantId, string Number, string Name, int Multiplier) : IEntity
 {
+    /// <summary>Physikalisch mögliche Kavitäten; <c>null</c> = wie <see cref="Multiplier"/>.</summary>
+    public int? MaxMultiplier { get; init; }
+
+    /// <summary>Auf wie vielen Maschinen das Werkzeug gleichzeitig laufen darf (normal 1).</summary>
+    public int MaxParallelUse { get; init; } = 1;
+
+    /// <summary>Kavitäten je Artikel bei Werkzeugen mit mehreren Artikeln; leer = alle Kavitäten für einen Artikel.</summary>
+    public IReadOnlyList<ToolCavity> Cavities { get; init; } = [];
+
+    public int MaxCavities => MaxMultiplier ?? Multiplier;
+
+    /// <summary>Höchstzahl Kavitäten für einen Artikel.</summary>
+    public int MaxFor(Guid articleId) =>
+        Cavities.Count == 0 ? MaxCavities : Cavities.Where(c => c.ArticleId == articleId).Sum(c => c.MaxCavities);
+
+    /// <summary>Aktuelle Kavitäten für einen Artikel.</summary>
+    public int ActiveFor(Guid articleId) =>
+        Cavities.Count == 0 ? Multiplier : Cavities.Where(c => c.ArticleId == articleId).Sum(c => c.ActiveCavities);
+
     /// <summary>Geplante Standmenge in Hüben; <c>null</c>, wenn keine Standzeit überwacht wird.</summary>
     public long? ToolLifeStrokes { get; init; }
 
@@ -61,8 +83,17 @@ public sealed record Tool(Guid Id, Guid PlantId, string Number, string Name, int
     public long StrokesSinceReset { get; init; }
 }
 
-/// <summary>Artikel mit seinem Soll-Takt je Hub.</summary>
-public sealed record Article(Guid Id, Guid PlantId, string Number, string Name, TimeSpan? TargetCycle) : IEntity;
+/// <summary>Kavitäten eines Werkzeugs für einen Artikel: möglich und aktuell laufend (aktuell ≤ möglich).</summary>
+public sealed record ToolCavity(Guid ArticleId, int MaxCavities, int ActiveCavities);
+
+/// <summary>Material einer Stückliste: Menge je Teil oder für den ganzen Auftrag.</summary>
+public sealed record MaterialLine(Guid MaterialId, decimal Quantity, bool PerPart);
+
+/// <summary>Artikel mit seinem Soll-Takt je Hub und der Material-Vorlage für neue Aufträge.</summary>
+public sealed record Article(Guid Id, Guid PlantId, string Number, string Name, TimeSpan? TargetCycle) : IEntity
+{
+    public IReadOnlyList<MaterialLine> Materials { get; init; } = [];
+}
 
 /// <summary>Einordnung eines Stillstandsgrundes für die Verfügbarkeit.</summary>
 public enum DowntimeStatus

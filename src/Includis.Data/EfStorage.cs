@@ -211,11 +211,11 @@ public sealed class EfSignalStore(IDbContextFactory<IncludisDbContext> contexts)
         if (shots.Count > 0)
         {
             var number = db.Shots.Where(x => x.MachineId == machineId).Max(x => (long?)x.ShotNumber) ?? 0;
-            var orders = ActiveOrders(db, machineId, shots.Keys.Min(), shots.Keys.Max());
+            var setups = SetupsIn(db, machineId, shots.Keys.Min(), shots.Keys.Max());
             foreach (var shot in shots.Values.OrderBy(x => x.Timestamp))
             {
                 shot.ShotNumber = ++number;
-                (shot.OrderId, shot.ToolId, shot.OrderStatus) = orders(shot.Timestamp);
+                shot.SetupId = setups.LastOrDefault(su => su.Covers(shot.Timestamp))?.Id;
             }
 
             db.Shots.AddRange(shots.Values);
@@ -244,51 +244,146 @@ public sealed class EfSignalStore(IDbContextFactory<IncludisDbContext> contexts)
         }
 
         db.SaveChanges();
-    }
 
-    /// <summary>Auftrag und Werkzeug je Zeitpunkt aus den Auftragsereignissen des Arbeitsplatzes.</summary>
-    private static Func<DateTimeOffset, (Guid?, Guid?, OrderStatus?)> ActiveOrders(IncludisDbContext db, Guid machineId, DateTimeOffset from, DateTimeOffset to)
-    {
-        var events = db.Set<OrderEvent>().AsNoTracking()
-            .Where(e => e.MachineId == machineId && e.Timestamp <= to && e.Timestamp >= from)
-            .ToList();
-        events.AddRange(db.Set<OrderEvent>().AsNoTracking()
-            .Where(e => e.MachineId == machineId && e.Timestamp < from)
-            .OrderByDescending(e => e.Timestamp).Take(1));
-        events = [.. events.OrderBy(e => e.Timestamp)];
-        var ids = events.Select(e => e.OrderId).Distinct().ToList();
-        var tools = db.Set<ProductionOrder>().AsNoTracking().Where(o => ids.Contains(o.Id)).ToDictionary(o => o.Id, o => o.ToolId);
-        return t =>
+        if (shots.Count > 0)
         {
-            var last = events.LastOrDefault(e => e.Timestamp <= t);
-            return last is not null && Active.Contains(last.Status) ? (last.OrderId, tools.GetValueOrDefault(last.OrderId), last.Status) : (null, null, null);
-        };
+            Summarize(db, machineId, shots.Keys.Min(), shots.Keys.Max());
+        }
     }
 
-    /// <summary>Schüsse eines Arbeitsplatzes ab einem Zeitpunkt neu dem Auftrag zuordnen (nach einer Auftragsbuchung).</summary>
+    private static List<MachineSetup> SetupsIn(IncludisDbContext db, Guid machineId, DateTimeOffset from, DateTimeOffset to) =>
+        [.. db.Set<MachineSetup>().AsNoTracking()
+            .Where(su => su.MachineId == machineId && su.ValidFrom <= to && (su.ValidTo == null || su.ValidTo > from))
+            .OrderBy(su => su.ValidFrom)];
+
+    /// <summary>
+    /// Nach einer Änderung am Rüstzustand oder an Auftragsereignissen: Schüsse ab <paramref name="from"/> dem richtigen
+    /// Rüstzustand zuordnen und die Verdichtung neu bilden.
+    /// </summary>
     public void Relink(Guid machineId, DateTimeOffset from)
     {
-        using var db = contexts.CreateDbContext();
-        var events = db.Set<OrderEvent>().AsNoTracking()
-            .Where(e => e.MachineId == machineId && e.Timestamp >= from)
-            .OrderBy(e => e.Timestamp).ToList();
-        var before = db.Set<OrderEvent>().AsNoTracking()
-            .Where(e => e.MachineId == machineId && e.Timestamp < from)
-            .OrderByDescending(e => e.Timestamp).FirstOrDefault();
-        var cuts = new List<(DateTimeOffset Start, OrderEvent? Event)> { (from, before) };
-        cuts.AddRange(events.Select(e => (e.Timestamp, (OrderEvent?)e)));
-        var ids = cuts.Where(c => c.Event is not null).Select(c => c.Event!.OrderId).Distinct().ToList();
-        var tools = db.Set<ProductionOrder>().AsNoTracking().Where(o => ids.Contains(o.Id)).ToDictionary(o => o.Id, o => o.ToolId);
-        for (var i = 0; i < cuts.Count; i++)
+        using (var db = contexts.CreateDbContext())
         {
-            var (start, ev) = cuts[i];
-            var end = i + 1 < cuts.Count ? cuts[i + 1].Start : DateTimeOffset.MaxValue;
-            Guid? order = ev is not null && Active.Contains(ev.Status) ? ev.OrderId : null;
-            Guid? tool = order is { } o ? tools.GetValueOrDefault(o) : null;
-            OrderStatus? status = order is null ? null : ev!.Status;
-            db.Shots.Where(x => x.MachineId == machineId && x.Timestamp >= start && x.Timestamp < end)
-                .ExecuteUpdate(u => u.SetProperty(x => x.OrderId, order).SetProperty(x => x.ToolId, tool).SetProperty(x => x.OrderStatus, status));
+            var last = db.Shots.Where(x => x.MachineId == machineId).Max(x => (DateTimeOffset?)x.Timestamp);
+            if (last is not { } to || to < from)
+            {
+                return;
+            }
+
+            var setups = SetupsIn(db, machineId, from, to);
+            var cursor = from;
+            foreach (var su in setups)
+            {
+                var start = su.ValidFrom > from ? su.ValidFrom : from;
+                var end = su.ValidTo ?? DateTimeOffset.MaxValue;
+                if (start > cursor)
+                {
+                    SetSetup(db, machineId, cursor, start, null);
+                }
+
+                SetSetup(db, machineId, start, end, su.Id);
+                cursor = end;
+            }
+
+            if (cursor <= to)
+            {
+                SetSetup(db, machineId, cursor, DateTimeOffset.MaxValue, null);
+            }
+
+            Summarize(db, machineId, from, to);
         }
+    }
+
+    private static void SetSetup(IncludisDbContext db, Guid machineId, DateTimeOffset from, DateTimeOffset to, Guid? setupId) =>
+        db.Shots.Where(x => x.MachineId == machineId && x.Timestamp >= from && x.Timestamp < to && x.SetupId != setupId)
+            .ExecuteUpdate(u => u.SetProperty(x => x.SetupId, setupId));
+
+    private static readonly TimeSpan Bucket = TimeSpan.FromMinutes(15);
+
+    private static DateTimeOffset Floor(DateTimeOffset t) => new(t.UtcTicks - t.UtcTicks % Bucket.Ticks, TimeSpan.Zero);
+
+    /// <summary>
+    /// Verdichtung (Ebene 2) für den Zeitraum neu bilden: je Auftrag, Rüstzustand, Status und Viertelstunde Hübe, Teile
+    /// (Hübe × Kavitäten des Auftrags) und Taktzeiten. Ohne Rüstzustand (Altdaten) gilt der Auftragsmultiplikator.
+    /// </summary>
+    private static void Summarize(IncludisDbContext db, Guid machineId, DateTimeOffset from, DateTimeOffset to)
+    {
+        var start = Floor(from);
+        var end = Floor(to) + Bucket;
+        db.ProductionSummaries.Where(x => x.MachineId == machineId && x.BucketStart >= start && x.BucketStart < end).ExecuteDelete();
+
+        var shots = db.Shots.AsNoTracking()
+            .Where(x => x.MachineId == machineId && x.Timestamp >= start && x.Timestamp < end)
+            .Select(x => new { x.Timestamp, x.Strokes, x.CycleTimeSec, x.SetupId })
+            .ToList();
+        if (shots.Count == 0)
+        {
+            return;
+        }
+
+        var events = db.Set<OrderEvent>().AsNoTracking()
+            .Where(e => e.MachineId == machineId && e.Timestamp < end && e.Timestamp >= start)
+            .ToList();
+        events.AddRange(db.Set<OrderEvent>().AsNoTracking()
+            .Where(e => e.MachineId == machineId && e.Timestamp < start)
+            .OrderByDescending(e => e.Timestamp).Take(50));
+        var timelines = events.GroupBy(e => e.OrderId).ToDictionary(g => g.Key, g => g.OrderBy(e => e.Timestamp).ToList());
+        var ids = timelines.Keys.ToList();
+        var multipliers = db.Set<ProductionOrder>().AsNoTracking().Where(o => ids.Contains(o.Id)).ToDictionary(o => o.Id, o => o.Multiplier);
+        var setupIds = shots.Select(x => x.SetupId).OfType<Guid>().Distinct().ToList();
+        var outputs = db.Set<Dictionary<string, object>>("SetupOutput").AsNoTracking()
+            .Where(r => setupIds.Contains(EF.Property<Guid>(r, "SetupId")))
+            .ToList()
+            .GroupBy(r => (Guid)r["SetupId"])
+            .ToDictionary(g => g.Key, g => g.GroupBy(r => (Guid)r["OrderId"]).ToDictionary(o => o.Key, o => o.Sum(r => (int)r["Cavities"])));
+
+        var rows = new Dictionary<(Guid Order, Guid? Setup, OrderStatus Status, DateTimeOffset Bucket), ProductionSummaryRow>();
+        foreach (var shot in shots)
+        {
+            foreach (var (orderId, timeline) in timelines)
+            {
+                var status = timeline.LastOrDefault(e => e.Timestamp <= shot.Timestamp)?.Status;
+                if (status is not { } st || !Active.Contains(st))
+                {
+                    continue;
+                }
+
+                int cavities;
+                if (shot.SetupId is { } sid && outputs.TryGetValue(sid, out var perOrder))
+                {
+                    if (!perOrder.TryGetValue(orderId, out cavities))
+                    {
+                        continue; // Auftrag gehört nicht zu diesem Rüstzustand
+                    }
+                }
+                else
+                {
+                    cavities = multipliers.GetValueOrDefault(orderId, 1);
+                }
+
+                var key = (orderId, shot.SetupId, st, Floor(shot.Timestamp));
+                if (!rows.TryGetValue(key, out var row))
+                {
+                    rows[key] = row = new ProductionSummaryRow
+                    {
+                        MachineId = machineId, OrderId = orderId, SetupId = shot.SetupId, Status = st, BucketStart = key.Item4, Cavities = cavities,
+                    };
+                }
+
+                row.Strokes += shot.Strokes;
+                row.Parts += (long)shot.Strokes * cavities;
+                if (shot.CycleTimeSec is { } c)
+                {
+                    var n = row.CycleCount++;
+                    row.CycleTimeAvgSec = ((row.CycleTimeAvgSec ?? 0) * n + c) / (n + 1);
+                    row.CycleTimeMinSec = row.CycleTimeMinSec is { } mn ? Math.Min(mn, c) : c;
+                    row.CycleTimeMaxSec = row.CycleTimeMaxSec is { } mx ? Math.Max(mx, c) : c;
+                }
+            }
+        }
+
+        db.ProductionSummaries.AddRange(rows.Values);
+        db.SaveChanges();
     }
 
     public IReadOnlyList<SignalRecord> Read(Guid machineId, TimeInterval period)
@@ -416,7 +511,7 @@ public sealed class EfRepositoryFactory(IDbContextFactory<IncludisDbContext> con
     /// <summary>Tabellen, die wachsen und nie ganz geladen werden.</summary>
     public static IReadOnlySet<Type> Large { get; } = new HashSet<Type>
     {
-        typeof(OrderEvent), typeof(ScrapBooking), typeof(DowntimeAssignment), typeof(ProductionBooking), typeof(NotificationLogEntry), typeof(KpiSlice),
+        typeof(OrderEvent), typeof(ScrapBooking), typeof(DowntimeAssignment), typeof(ProductionBooking), typeof(NotificationLogEntry), typeof(KpiSlice), typeof(MachineSetup),
     };
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Type, object> repositories = new();

@@ -41,6 +41,8 @@ public sealed class IncludisDbContext(DbContextOptions<IncludisDbContext> option
 
     public DbSet<ShotRow> Shots => Set<ShotRow>();
 
+    public DbSet<ProductionSummaryRow> ProductionSummaries => Set<ProductionSummaryRow>();
+
     public DbSet<ProcessValueRow> ProcessValues => Set<ProcessValueRow>();
 
     public DbSet<MachineStateRow> MachineStates => Set<MachineStateRow>();
@@ -212,6 +214,7 @@ public sealed class IncludisDbContext(DbContextOptions<IncludisDbContext> option
         m.Entity<MaterialState>().HasIndex(e => new { e.MachineId, e.ValidFrom });
         m.Entity<Container>().HasIndex(e => e.Number).IsUnique();
         m.Entity<LotFilling>().HasIndex(e => new { e.FeedPointId, e.Timestamp });
+        m.Entity<MachineSetup>().HasIndex(e => new { e.MachineId, e.ValidFrom });
     }
 
     /// <summary>Ebene 1: Rohdaten je Schuss, Zustand, Prozess- und Energiewerte.</summary>
@@ -221,11 +224,19 @@ public sealed class IncludisDbContext(DbContextOptions<IncludisDbContext> option
         shot.ToTable("Shot");
         shot.HasKey(s => s.Id);
         shot.HasIndex(s => new { s.MachineId, s.Timestamp });
-        shot.HasIndex(s => s.OrderId);
+        shot.HasIndex(s => s.SetupId);
         shot.HasOne<Machine>().WithMany().HasForeignKey(s => s.MachineId).OnDelete(DeleteBehavior.Restrict);
-        shot.HasOne<ProductionOrder>().WithMany().HasForeignKey(s => s.OrderId).OnDelete(DeleteBehavior.Restrict);
-        shot.HasOne<Tool>().WithMany().HasForeignKey(s => s.ToolId).OnDelete(DeleteBehavior.Restrict);
+        shot.HasOne<MachineSetup>().WithMany().HasForeignKey(s => s.SetupId).OnDelete(DeleteBehavior.Restrict);
         shot.HasOne<MaterialState>().WithMany().HasForeignKey(s => s.MaterialStateId).OnDelete(DeleteBehavior.Restrict);
+
+        var summary = m.Entity<ProductionSummaryRow>();
+        summary.ToTable("ProductionSummary");
+        summary.HasKey(x => x.Id);
+        summary.HasIndex(x => new { x.MachineId, x.BucketStart });
+        summary.HasIndex(x => new { x.OrderId, x.BucketStart });
+        summary.HasOne<Machine>().WithMany().HasForeignKey(x => x.MachineId).OnDelete(DeleteBehavior.Restrict);
+        summary.HasOne<ProductionOrder>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
+        summary.HasOne<MachineSetup>().WithMany().HasForeignKey(x => x.SetupId).OnDelete(DeleteBehavior.Restrict);
 
         var process = m.Entity<ProcessValueRow>();
         process.ToTable("ProcessValue");
@@ -298,12 +309,8 @@ public sealed class ShotRow
 
     public Guid MachineId { get; set; }
 
-    public Guid? OrderId { get; set; }
-
-    public Guid? ToolId { get; set; }
-
-    /// <summary>Status des Auftrags beim Schuss: Rüsten (Anfahrteile) oder Produktion; nur Produktion zählt als Menge.</summary>
-    public OrderStatus? OrderStatus { get; set; }
+    /// <summary>Rüstzustand beim Schuss: Werkzeuge und je Auftrag die Kavitäten. <c>null</c> = nichts gerüstet bzw. Altdaten.</summary>
+    public Guid? SetupId { get; set; }
 
     public Guid? MaterialStateId { get; set; }
 
@@ -314,6 +321,42 @@ public sealed class ShotRow
     public double? CycleTimeSec { get; set; }
 
     public int Strokes { get; set; }
+}
+
+/// <summary>
+/// Ebene 2: verdichtete Produktion je Arbeitsplatz, Auftrag, Rüstzustand, Auftragsstatus und Viertelstunde. Auswertungen
+/// lesen hier statt in den einzelnen Schüssen.
+/// </summary>
+public sealed class ProductionSummaryRow
+{
+    public long Id { get; set; }
+
+    public Guid MachineId { get; set; }
+
+    public Guid OrderId { get; set; }
+
+    public Guid? SetupId { get; set; }
+
+    public OrderStatus Status { get; set; }
+
+    /// <summary>Beginn der Viertelstunde (UTC).</summary>
+    public DateTimeOffset BucketStart { get; set; }
+
+    public long Strokes { get; set; }
+
+    /// <summary>Teile = Σ Hübe × Kavitäten des Auftrags.</summary>
+    public long Parts { get; set; }
+
+    public int Cavities { get; set; }
+
+    public double? CycleTimeAvgSec { get; set; }
+
+    public double? CycleTimeMinSec { get; set; }
+
+    public double? CycleTimeMaxSec { get; set; }
+
+    /// <summary>Anzahl Schüsse mit Taktzeit (für den Mittelwert).</summary>
+    public int CycleCount { get; set; }
 }
 
 /// <summary>Prozesswert eines Kanals, wenn möglich einem Schuss zugeordnet.</summary>

@@ -121,11 +121,21 @@ public sealed class SignalIngestService(IncludisData data, OrderService orders, 
         monitoring.OnSignals(machine, valid);
 
         var strokes = (long)valid.Where(s => s.Kind == SignalKind.Stroke).Sum(s => s.Value);
-        if (strokes > 0 && orders.ActiveOrder(machineId) is { ToolId: { } toolId } && data.Tools.Get(toolId) is { } tool)
+        if (strokes > 0)
         {
-            var updated = tool with { StrokesSinceReset = tool.StrokesSinceReset + strokes };
-            data.Tools.Save(updated);
-            alerts.OnToolStrokes(tool, updated, machine.Id);
+            // Jedes montierte Werkzeug zählt jeden Hub, auch im Verbund (WZ1 + WZ2 auf einem Auftrag).
+            var tools = orders.Setups.MountedTools(machineId);
+            if (tools.Count == 0 && orders.ActiveOrder(machineId) is { ToolId: { } toolId } && data.Tools.Get(toolId) is { } single)
+            {
+                tools = [single];
+            }
+
+            foreach (var tool in tools)
+            {
+                var updated = tool with { StrokesSinceReset = tool.StrokesSinceReset + strokes };
+                data.Tools.Save(updated);
+                alerts.OnToolStrokes(tool, updated, machine.Id);
+            }
         }
 
         return valid.Count;

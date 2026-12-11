@@ -6,8 +6,14 @@ namespace Includis.Kpi;
 /// <summary>Gebuchter Stillstand; <c>ReasonId</c> = <c>null</c> heißt ungebucht.</summary>
 public sealed record DowntimeBooking(TimeInterval Interval, Guid? ReasonId);
 
-/// <summary>Produktionsleistung eines Auftrags im Betrachtungszeitraum.</summary>
-public sealed record ProductionSlice(OrderQuantities Quantities);
+/// <summary>
+/// Produktionsleistung eines Auftrags im Betrachtungszeitraum. <see cref="Theoretical"/> = theoretische Laufzeit, wenn sie
+/// nicht aus Produziert × Soll-Takt / Multiplikator folgt (wechselnde Kavitäten, parallele Aufträge teilen sich die Hübe).
+/// </summary>
+public sealed record ProductionSlice(OrderQuantities Quantities)
+{
+    public TimeSpan? Theoretical { get; init; }
+}
 
 /// <summary>Alle Eingangsdaten einer Maschine für einen Betrachtungszeitraum.</summary>
 /// <param name="Period">Betrachtungszeitraum (Gesamtzeit), z. B. eine Schicht oder ein Produktionstag.</param>
@@ -103,7 +109,7 @@ public static class KpiCalculator
             produced += q.Produced;
             scrap += q.Scrap;
             good += q.Good;
-            theoreticalTicks += q.Produced * slice.Quantities.TargetCycle.Ticks / slice.Quantities.Multiplier;
+            theoreticalTicks += slice.Theoretical?.Ticks ?? q.Produced * slice.Quantities.TargetCycle.Ticks / slice.Quantities.Multiplier;
         }
 
         var theoretical = TimeSpan.FromTicks(theoreticalTicks);

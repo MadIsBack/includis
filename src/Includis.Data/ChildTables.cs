@@ -51,6 +51,22 @@ public static class ChildTables
             { References = new Dictionary<string, Type> { [nameof(MaterialStateLot.LotId)] = typeof(MaterialLot) } },
         new(typeof(Container), nameof(Container.Shots), "ContainerShot", "ContainerId", typeof(ShotRange))
             { References = new Dictionary<string, Type> { [nameof(ShotRange.MachineId)] = typeof(Machine) } },
+        new(typeof(Tool), nameof(Tool.Cavities), "ToolCavity", "ToolId", typeof(ToolCavity))
+            { References = new Dictionary<string, Type> { [nameof(ToolCavity.ArticleId)] = typeof(Article) } },
+        new(typeof(Article), nameof(Article.Materials), "ArticleMaterial", "ArticleId", typeof(MaterialLine))
+            { References = new Dictionary<string, Type> { [nameof(MaterialLine.MaterialId)] = typeof(Material) } },
+        new(typeof(ProductionOrder), nameof(ProductionOrder.Materials), "OrderMaterial", "OrderId", typeof(MaterialLine))
+            { References = new Dictionary<string, Type> { [nameof(MaterialLine.MaterialId)] = typeof(Material) } },
+        new(typeof(MachineSetup), nameof(MachineSetup.ToolIds), "SetupTool", "SetupId", typeof(Guid))
+            { ValueColumn = "ToolId", References = new Dictionary<string, Type> { ["ToolId"] = typeof(Tool) } },
+        new(typeof(MachineSetup), nameof(MachineSetup.Outputs), "SetupOutput", "SetupId", typeof(SetupOutput))
+            {
+                References = new Dictionary<string, Type>
+                {
+                    [nameof(SetupOutput.OrderId)] = typeof(ProductionOrder),
+                    [nameof(SetupOutput.ToolId)] = typeof(Tool),
+                },
+            },
     ];
 
     public static IEnumerable<ChildTable> Of(Type owner) => All.Where(c => c.Owner == owner);
@@ -70,6 +86,10 @@ public static class ChildTables
                     {
                         p.HasMaxLength(200);
                     }
+                    else if (type == typeof(decimal))
+                    {
+                        p.HasPrecision(18, 6);
+                    }
                 }
 
                 if (c.IsScalar)
@@ -86,7 +106,7 @@ public static class ChildTables
                 foreach (var (column, target) in c.References)
                 {
                     // Gruppen und Maschinen: Zuordnung verschwindet mit dem Ziel; alles andere bleibt geschützt.
-                    var cascade = c.IsScalar && target != typeof(Plant);
+                    var cascade = c.IsScalar && target != typeof(Plant) && target != typeof(Tool);
                     b.HasOne(target).WithMany().HasForeignKey(column).OnDelete(cascade ? DeleteBehavior.Cascade : DeleteBehavior.Restrict);
                 }
             });

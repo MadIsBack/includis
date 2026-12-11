@@ -19,6 +19,9 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
 {
     private static readonly OrderStatus[] ActiveStates = [OrderStatus.Setup, OrderStatus.Production, OrderStatus.Interrupted];
 
+    /// <summary>Rüstzustände der Maschinen (Werkzeuge, Kavitäten, parallele Aufträge).</summary>
+    public SetupService Setups { get; } = new(data, time);
+
     /// <summary>Wird nach dem Beenden eines Auftrags ausgelöst (z. B. für die ERP-Rückmeldung).</summary>
     public event Action<ProductionOrder>? Finished;
 
@@ -54,6 +57,11 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
             throw new IncludisException("Für den Auftrag fehlt der Soll-Takt (weder angegeben noch in den Fertigungsdaten).");
         }
 
+        if (order.Materials.Count == 0 && data.Articles.Get(order.ArticleId) is { Materials.Count: > 0 } article)
+        {
+            order = order with { Materials = article.Materials };
+        }
+
         data.Orders.Save(order);
         return order;
     }
@@ -72,11 +80,18 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
             .Where(g => ActiveStates.Contains(g.OrderBy(e => e.Timestamp).Last().Status))
             .Select(g => g.Key)];
 
-    /// <summary>Aktiver Auftrag an einem Arbeitsplatz (Rüsten, Produktion oder Unterbrochen).</summary>
-    public ProductionOrder? ActiveOrder(Guid machineId) =>
-        data.Orders.All()
-            .Where(o => ActiveStates.Contains(o.Status))
-            .FirstOrDefault(o => ActiveStates.Contains(WorkplaceStatus(o.Id, machineId)));
+    /// <summary>Aktiver Auftrag an einem Arbeitsplatz (Rüsten, Produktion oder Unterbrochen); bei parallelen Aufträgen der erste.</summary>
+    public ProductionOrder? ActiveOrder(Guid machineId) => ActiveOrders(machineId).FirstOrDefault();
+
+    /// <summary>Alle aktiven Aufträge an einem Arbeitsplatz (parallel aus einem Rüstzustand, z. B. linkes und rechtes Teil).</summary>
+    public IReadOnlyList<ProductionOrder> ActiveOrders(Guid machineId)
+    {
+        var active = data.Orders.Where(o => o.Status == OrderStatus.Setup || o.Status == OrderStatus.Production || o.Status == OrderStatus.Interrupted)
+            .Where(o => ActiveStates.Contains(WorkplaceStatus(o.Id, machineId)))
+            .ToList();
+        var order = Setups.Current(machineId)?.Outputs.Select(o => o.OrderId).ToList() ?? [];
+        return [.. active.OrderBy(o => order.IndexOf(o.Id) is var i && i >= 0 ? i : int.MaxValue).ThenBy(o => o.Number)];
+    }
 
     /// <summary>
     /// Aufträge, die an diesem Arbeitsplatz begonnen werden können: eigene offene Aufträge und – an
@@ -98,11 +113,12 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
     }
 
     /// <summary>
-    /// Statuswechsel am Terminal. Je Arbeitsplatz ist nur ein Auftrag gleichzeitig aktiv. An Handarbeitsplätzen
-    /// kann ein Auftrag auf mehreren Plätzen zugleich laufen; „Beenden“ meldet dann nur diesen Platz ab, der
-    /// Auftrag endet mit dem letzten Platz.
+    /// Statuswechsel am Terminal. Je Arbeitsplatz ist ein Rüstzustand aktiv; mehrere Aufträge laufen dort nur gemeinsam
+    /// (<paramref name="parallel"/>, z. B. ein Werkzeug mit linkem und rechtem Teil). An Handarbeitsplätzen kann ein
+    /// Auftrag auf mehreren Plätzen zugleich laufen; „Beenden“ meldet dann nur diesen Platz ab, der Auftrag endet mit
+    /// dem letzten Platz.
     /// </summary>
-    public OrderEvent Transition(Guid orderId, OrderStatus target, Guid? userId, Guid? reasonId = null, Guid? machineId = null)
+    public OrderEvent Transition(Guid orderId, OrderStatus target, Guid? userId, Guid? reasonId = null, Guid? machineId = null, bool parallel = false)
     {
         var order = data.Orders.Get(orderId) ?? throw new IncludisException("Den Auftrag gibt es nicht.");
         if (order.Status == OrderStatus.Finished)
@@ -130,10 +146,16 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
 
         if (target is OrderStatus.Setup or OrderStatus.Production)
         {
-            var other = ActiveOrder(workplaceId);
-            if (other is not null && other.Id != order.Id)
+            var others = ActiveOrders(workplaceId).Where(o => o.Id != order.Id).ToList();
+            var running = Setups.Current(workplaceId)?.Outputs.Any(o => o.OrderId == order.Id) == true;
+            if (others.Count > 0 && !parallel && !running)
             {
-                throw new IncludisException($"Am Arbeitsplatz {workplace.Number} ist bereits Auftrag {other.Number} aktiv.");
+                throw new IncludisException($"Am Arbeitsplatz {workplace.Number} ist bereits Auftrag {others[0].Number} aktiv.");
+            }
+
+            if (workplace.Kind == WorkplaceKind.Machine)
+            {
+                Setups.AddOrder(workplaceId, order, parallel && others.Count > 0, userId, others);
             }
         }
 
@@ -145,6 +167,10 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
         var ev = new OrderEvent(Guid.NewGuid(), order.Id, workplaceId, time.GetUtcNow(), target, userId,
             target == OrderStatus.Interrupted ? reasonId : null);
         data.OrderEvents.Save(ev);
+        if (target == OrderStatus.Finished && workplace.Kind == WorkplaceKind.Machine)
+        {
+            Setups.RemoveOrder(workplaceId, order.Id, userId);
+        }
 
         var states = ActiveWorkplaces(order.Id).Select(w => WorkplaceStatus(order.Id, w)).ToList();
         var overall = states.Contains(OrderStatus.Production) ? OrderStatus.Production

@@ -50,6 +50,36 @@ public sealed record ProductionOrder(
 
     /// <summary>Geplante Rüstzeit in Minuten für die Plantafel.</summary>
     public int PlannedSetupMinutes { get; init; }
+
+    /// <summary>Materialien des Auftrags (aus der Vorlage des Artikels oder dem ERP).</summary>
+    public IReadOnlyList<MaterialLine> Materials { get; init; } = [];
+}
+
+/// <summary>Was je Hub für einen Auftrag herausfällt: aus welchem Werkzeug mit wie vielen Kavitäten.</summary>
+public sealed record SetupOutput(Guid OrderId, Guid? ToolId, int Cavities);
+
+/// <summary>
+/// Rüstzustand einer Maschine von <see cref="ValidFrom"/> bis <see cref="ValidTo"/>: montierte Werkzeuge und je Auftrag die
+/// Kavitäten. Jede Änderung (Kavität defekt, Werkzeug dazu, Auftrag fertig) beendet den Zustand und beginnt einen neuen.
+/// Fälle: ein Werkzeug/ein Artikel, ein Werkzeug/mehrere Artikel (parallele Aufträge), mehrere Werkzeuge/mehrere Aufträge,
+/// mehrere Werkzeuge/ein Artikel.
+/// </summary>
+public sealed record MachineSetup(Guid Id, Guid MachineId, DateTimeOffset ValidFrom) : IEntity
+{
+    public DateTimeOffset? ValidTo { get; init; }
+
+    public IReadOnlyList<Guid> ToolIds { get; init; } = [];
+
+    public IReadOnlyList<SetupOutput> Outputs { get; init; } = [];
+
+    public Guid? UserId { get; init; }
+
+    /// <summary>Teile je Hub für einen Auftrag (Summe über seine Werkzeuge).</summary>
+    public int CavitiesFor(Guid orderId) => Outputs.Where(o => o.OrderId == orderId).Sum(o => o.Cavities);
+
+    public int TotalCavities => Outputs.Sum(o => o.Cavities);
+
+    public bool Covers(DateTimeOffset t) => ValidFrom <= t && (ValidTo is null || t < ValidTo);
 }
 
 /// <summary>Statuswechsel eines Auftrags am Terminal (Rüsten, Starten, Unterbrechen, Beenden).</summary>

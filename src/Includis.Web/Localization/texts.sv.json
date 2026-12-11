@@ -61,5 +61,11 @@
   "terminal.tasks": "Öppna uppgifter",
   "terminal.taskDone": "Klar",
   "terminal.quantities": "Boka antal",
-  "terminal.book": "Boka"
+  "terminal.book": "Boka",
+  "terminal.setupState": "Riggning",
+  "terminal.cavities": "Kaviteter",
+  "terminal.parallel": "Parallellt",
+  "terminal.addTool": "Lägg till verktyg",
+  "terminal.apply": "Verkställ",
+  "terminal.activeOrders": "Aktiva order"
 }

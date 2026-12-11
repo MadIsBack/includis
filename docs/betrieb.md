@@ -40,16 +40,22 @@ INCLUDIS speichert in SQL Server / Azure SQL (Standard) oder PostgreSQL. Ohne An
 
 `Provider`: `SqlServer`, `PostgreSql` oder `Files`. Beim Start bringt INCLUDIS die Datenbank über Migrationen auf den Stand des Programms (Projekte `Includis.Data.SqlServer` und `Includis.Data.PostgreSql`). Jede Tabelle hat echte Spalten mit Fremdschlüsseln; Zuordnungen (Maschine in Gruppe, Grund für Maschine, Rolle mit Tätigkeiten, Chargen eines Materialstands, Schüsse eines Gebindes) stehen in eigenen Zuordnungstabellen.
 
-**Rohdaten (Ebene 1):** `Shot` (ein Schuss/Takt mit Arbeitsplatz, laufender Nummer, Zeit, Taktzeit, Hüben, Auftrag, Auftragsstatus, Werkzeug, Materialstand), `ProcessValue` (Prozesswerte, beim Schuss mit dessen Kennung), `MachineState` (läuft/steht) und `EnergyReading` (Zählerstände). Wird ein Auftragsereignis nachträglich gebucht, ordnet INCLUDIS die Schüsse ab diesem Zeitpunkt neu zu.
+**Rüstzustand:** `MachineSetup` hält je Maschine von–bis, welche Werkzeuge montiert sind (`SetupTool`) und was je Hub für welchen Auftrag herausfällt (`SetupOutput`: Auftrag, Werkzeug, aktive Kavitäten). Jede Änderung beendet den Zustand und beginnt einen neuen: Kavität defekt (8 → 7), Werkzeug dazu (WZ1 + WZ2 für einen Artikel), paralleler Auftrag (ein Werkzeug mit linkem und rechtem Teil, oder mehrere Werkzeuge für verschiedene Aufträge), Auftrag fertig. Regeln: aktive Kavitäten ≤ physikalisch mögliche (`Tool.MaxMultiplier` bzw. `ToolCavity` je Artikel); ein Werkzeug läuft gleichzeitig nur auf so vielen Maschinen, wie `Tool.MaxParallelUse` erlaubt (Standard 1). Am Terminal: „Parallel dazu“ bei den nächsten Aufträgen, Kavitäten mit −/+ ändern, „Werkzeug dazu“. API: `GET/PUT /api/machines/{nummer}/setup`, `GET /api/machines/{nummer}/setups?from=&to=`, `parallel: true` beim Statuswechsel.
+
+**Rohdaten (Ebene 1):** `Shot` (ein Schuss/Takt mit Arbeitsplatz, laufender Nummer, Zeit, Taktzeit, Hüben, Rüstzustand, Materialstand), `ProcessValue` (Prozesswerte, beim Schuss mit dessen Kennung), `MachineState` (läuft/steht) und `EnergyReading` (Zählerstände). Jedes montierte Werkzeug zählt jeden Hub für seine Standmenge.
+
+**Verdichtung (Ebene 2):** `ProductionSummary` je Arbeitsplatz, Auftrag, Rüstzustand, Auftragsstatus und Viertelstunde: Hübe, Teile (Hübe × Kavitäten des Auftrags), Kavitäten, Taktzeit Mittel/Min/Max. Wird beim Eintreffen der Signale gebildet und nach nachträglichen Auftragsereignissen oder Rüständerungen neu gerechnet. Auswertungen lesen hier statt in den Schüssen.
 
 Teile je Auftrag in einem Zeitraum per SQL (nur Produktion, ohne Anfahrteile beim Rüsten):
 
 ```sql
-SELECT o.Number, s.MachineId, SUM(s.Strokes) * o.Multiplier AS Produziert
-FROM Shot s JOIN ProductionOrder o ON o.Id = s.OrderId
-WHERE s.Timestamp >= @von AND s.Timestamp < @bis AND s.OrderStatus = 'Production'
-GROUP BY o.Number, o.Multiplier, s.MachineId;
+SELECT o.Number, p.MachineId, SUM(p.Parts) AS Produziert, SUM(p.Strokes) AS Huebe
+FROM ProductionSummary p JOIN ProductionOrder o ON o.Id = p.OrderId
+WHERE p.BucketStart >= @von AND p.BucketStart < @bis AND p.Status = 'Production'
+GROUP BY o.Number, p.MachineId;
 ```
+
+Die Viertelstunden liegen auf den Schichtgrenzen; `@von`/`@bis` sind Schichtbeginn und -ende.
 
 Neue Migration nach einer Änderung am Datenmodell (für beide Datenbanken):
 

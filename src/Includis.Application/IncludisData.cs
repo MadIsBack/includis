@@ -107,6 +107,8 @@ public sealed class IncludisData(IRepositoryFactory repositories, ISignalStore s
 
     public IRepository<ProductionOrder> Orders { get; } = changes.Observe(repositories.For<ProductionOrder>());
 
+    public IRepository<MachineSetup> Setups { get; } = changes.Observe(repositories.For<MachineSetup>());
+
     public IRepository<OrderEvent> OrderEvents { get; } = changes.Observe(repositories.For<OrderEvent>());
 
     public IRepository<ScrapBooking> ScrapBookings { get; } = changes.Observe(repositories.For<ScrapBooking>());

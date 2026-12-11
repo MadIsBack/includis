@@ -52,7 +52,7 @@
     case "Werkzeuge":
         <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle">
-            <thead><tr><th>Nummer</th><th>Name</th><th>Multiplikator</th><th>Standmenge [Hübe]</th><th>Warnung ab [%]</th><th></th></tr></thead>
+            <thead><tr><th>Nummer</th><th>Name</th><th>Kavitäten aktuell</th><th>Kavitäten max.</th><th>Gleichzeitig auf Maschinen</th><th>Standmenge [Hübe]</th><th>Warnung ab [%]</th><th></th></tr></thead>
             <tbody>
                 @foreach (var t in tools)
                 {
@@ -60,6 +60,8 @@
                         <td><input class="form-control form-control-sm" @bind="t.Number" /></td>
                         <td><input class="form-control form-control-sm" @bind="t.Name" /></td>
                         <td><input class="form-control form-control-sm" type="number" min="1" @bind="t.Multiplier" /></td>
+                        <td><input class="form-control form-control-sm" type="number" min="1" placeholder="= aktuell" @bind="t.Max" /></td>
+                        <td><input class="form-control form-control-sm" type="number" min="1" @bind="t.Parallel" /></td>
                         <td><input class="form-control form-control-sm" type="number" @bind="t.Life" /></td>
                         <td><input class="form-control form-control-sm" type="number" @bind="t.WarnPercent" /></td>
                         <td><button class="btn btn-sm btn-success" @onclick="() => SaveTool(t)">Speichern</button></td>
@@ -68,7 +70,7 @@
             </tbody>
         </table>
         </div></section>
-        <button class="btn btn-outline-primary" @onclick="() => tools.Add(new ToolRow { Id = Guid.NewGuid(), Multiplier = 1, WarnPercent = 90 })">Werkzeug hinzufügen</button>
+        <button class="btn btn-outline-primary" @onclick="() => tools.Add(new ToolRow { Id = Guid.NewGuid(), Multiplier = 1, Parallel = 1, WarnPercent = 90 })">Werkzeug hinzufügen</button>
         break;
 
     case "Artikel":
@@ -165,7 +167,7 @@
     private bool isError;
 
     private sealed class MachineRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public WorkplaceKind Kind { get; set; } public Guid PlantId { get; set; } public int ShortStopSeconds { get; set; } = 60; public double TolMinus { get; set; } = 10; public double TolPlus { get; set; } = 10; public string? Source { get; set; } public Guid? CalendarId; }
-    private sealed class ToolRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public int Multiplier { get; set; } = 1; public long? Life { get; set; } public double WarnPercent { get; set; } = 90; public long Strokes; public Guid PlantId; }
+    private sealed class ToolRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public int Multiplier { get; set; } = 1; public int? Max { get; set; } public int Parallel { get; set; } = 1; public long? Life { get; set; } public double WarnPercent { get; set; } = 90; public long Strokes; public Guid PlantId; }
     private sealed class ArticleRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public string? Cycle { get; set; } public Guid PlantId; }
     private sealed class ReasonRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Category { get; set; } public bool Planned { get; set; } public bool OrderShortage { get; set; } public bool Setup { get; set; } public bool UnbookedDefault { get; set; } public List<Guid> MachineIds = []; public List<Guid> GroupIds = []; }
     private sealed class ScrapRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public List<Guid> MachineIds = []; public List<Guid> GroupIds = []; }
@@ -189,7 +191,7 @@
         })];
         tools = [.. Data.Tools.All().OrderBy(t => t.Number).Select(t => new ToolRow
         {
-            Id = t.Id, Number = t.Number, Name = t.Name, Multiplier = t.Multiplier, Life = t.ToolLifeStrokes, WarnPercent = t.ToolLifeWarningShare * 100, Strokes = t.StrokesSinceReset, PlantId = t.PlantId,
+            Id = t.Id, Number = t.Number, Name = t.Name, Multiplier = t.Multiplier, Max = t.MaxMultiplier, Parallel = t.MaxParallelUse, Life = t.ToolLifeStrokes, WarnPercent = t.ToolLifeWarningShare * 100, Strokes = t.StrokesSinceReset, PlantId = t.PlantId,
         })];
         articles = [.. Data.Articles.All().OrderBy(a => a.Number).Select(a => new ArticleRow
         {
@@ -229,12 +231,22 @@
     {
         if (t.Multiplier < 1)
         {
-            Show("Der Multiplikator muss mindestens 1 sein.", true);
+            Show("Es muss mindestens eine Kavität laufen.", true);
             return;
         }
 
+        if (t.Max is { } max && max < t.Multiplier)
+        {
+            Show("Es können nicht mehr Kavitäten laufen, als das Werkzeug hat.", true);
+            return;
+        }
+
+        var existing = Data.Tools.Get(t.Id);
         Data.Tools.Save(new Tool(t.Id, t.PlantId == Guid.Empty ? DefaultPlant : t.PlantId, t.Number, t.Name, t.Multiplier)
         {
+            MaxMultiplier = t.Max is > 0 ? t.Max : null,
+            MaxParallelUse = Math.Max(1, t.Parallel),
+            Cavities = existing?.Cavities ?? [],
             ToolLifeStrokes = t.Life is > 0 ? t.Life : null,
             ToolLifeWarningShare = t.WarnPercent / 100,
             StrokesSinceReset = Data.Tools.Get(t.Id)?.StrokesSinceReset ?? 0,
@@ -245,7 +257,10 @@
     private void SaveArticle(ArticleRow a)
     {
         var cycle = Fmt.ParseDouble(a.Cycle);
-        Data.Articles.Save(new Article(a.Id, a.PlantId == Guid.Empty ? DefaultPlant : a.PlantId, a.Number, a.Name, cycle > 0 ? TimeSpan.FromSeconds(cycle) : null));
+        Data.Articles.Save(new Article(a.Id, a.PlantId == Guid.Empty ? DefaultPlant : a.PlantId, a.Number, a.Name, cycle > 0 ? TimeSpan.FromSeconds(cycle) : null)
+        {
+            Materials = Data.Articles.Get(a.Id)?.Materials ?? [],
+        });
         Show("Gespeichert.");
     }
 
