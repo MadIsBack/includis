@@ -229,7 +229,7 @@
 
     private string SplitName => split switch { "Shift" => "Schicht", "Week" => "Woche", "Month" => "Monat", _ => "Tag" };
 
-    private List<Machine> SelectedMachines => MachineSelect.Resolve(selection, Data, Groups);
+    private List<Machine> SelectedMachines => Selections.Resolve(selection, Data, Groups);
 
     private string CsvLink
     {

@@ -1,5 +1,6 @@
 using Includis.Application;
 using Includis.Contracts;
+using Includis.Web.Client.Shared;
 using Includis.Core.Domain;
 using Includis.Core.Time;
 

@@ -113,7 +113,7 @@
                         <td>@(i + 1)</td>
                         <td><strong>@p.Order.Number</strong> @(p.Order.Operation is { } op ? $"/ {op}" : string.Empty)</td>
                         <td>@Data.Articles.Get(p.Order.ArticleId)?.Number</td>
-                        <td><span class="tag @(p.Order.Status == OrderStatus.Created ? string.Empty : "brand")">@Fmt.Status(p.Order.Status)</span></td>
+                        <td><span class="tag @(p.Order.Status == OrderStatus.Created ? string.Empty : "brand")">@(p.Order.Status.Text())</span></td>
                         <td class="num">@Fmt.Number(p.RemainingQuantity)</td>
                         <td>@Fmt.Local(p.Start, tz)</td>
                         <td>@Fmt.Local(p.End, tz) @if (p.Late) { <span class="tag alarm">verspätet</span> }</td>

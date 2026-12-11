@@ -9,7 +9,9 @@ var builder = WebApplication.CreateBuilder(args);
 // Als Windows-Dienst bzw. hinter IIS lauffähig; unter Linux als systemd-Dienst oder Container.
 builder.AddIncludis();
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents()
+    .AddInteractiveWebAssemblyComponents()
+    .AddAuthenticationStateSerialization(o => o.SerializeAllClaims = true);
 
 var app = builder.Build();
 app.SeedIncludis();
@@ -64,7 +66,9 @@ app.MapBackend();
 app.MapMcp();
 DocumentLinks.Map(app);
 app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+    .AddInteractiveServerRenderMode()
+    .AddInteractiveWebAssemblyRenderMode()
+    .AddAdditionalAssemblies(typeof(Includis.Web.Client._Imports).Assembly);
 
 app.Run();
 

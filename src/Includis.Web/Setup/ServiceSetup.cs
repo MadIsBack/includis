@@ -224,11 +224,11 @@ public static class ServiceSetup
 
 public static class ClaimNames
 {
-    public const string Activity = "includis:activity";
-    public const string Language = "includis:language";
+    public const string Activity = Contracts.IncludisClaims.Activity;
+    public const string Language = Contracts.IncludisClaims.Language;
 
     /// <summary>Anmeldung am Werkstatt-Terminal (Personalnummer, Ausweis oder Terminal-Kennwort).</summary>
-    public const string Terminal = "includis:terminal";
+    public const string Terminal = Contracts.IncludisClaims.Terminal;
 }
 
 /// <summary>Jede Minute: ungebuchte Stillstände, fällige Wartung, ERP-Rückmeldungen, fällige Berichte.</summary>

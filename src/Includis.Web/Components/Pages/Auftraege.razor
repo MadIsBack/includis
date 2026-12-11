@@ -22,7 +22,7 @@
         <option value="all">Alle</option>
         @foreach (var s in Enum.GetValues<OrderStatus>())
         {
-            <option value="@s">@Fmt.Status(s)</option>
+            <option value="@s">@(s.Text())</option>
         }
     </select>
     @if (canEdit)
@@ -84,7 +84,7 @@
                 <td>@o.Operation</td>
                 <td>@Data.Articles.Get(o.ArticleId)?.Number</td>
                 <td>@Data.Machines.Get(o.MachineId)?.Number</td>
-                <td>@Fmt.Status(o.Status)</td>
+                <td>@(o.Status.Text())</td>
                 <td class="text-end">@Fmt.Number(o.TargetQuantity)</td>
                 <td class="text-end">@Fmt.Dec(o.TargetCycle.TotalSeconds, "0.##")</td>
                 <td>@(o.DueDate?.ToString("dd.MM.yyyy"))</td>

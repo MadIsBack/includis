@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <!--
+    Web-Frontend: läuft im Browser (WebAssembly) und spricht nur über die API mit dem Backend.
+    Kennt keine Fachdienste und keine Datenablage, nur Includis.Contracts und Includis.Client.
+    Die spätere App (.NET MAUI Blazor Hybrid) nutzt dieselben Seiten.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Includis.Web.Client</RootNamespace>
+    <NoDefaultLaunchSettingsFile>true</NoDefaultLaunchSettingsFile>
+    <StaticWebAssetProjectMode>Default</StaticWebAssetProjectMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Authentication" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Includis.Client\Includis.Client.csproj" />
+  </ItemGroup>
+
+</Project>
