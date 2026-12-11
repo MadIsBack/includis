@@ -6,6 +6,8 @@
     <Project Path="src/Includis.Contracts/Includis.Contracts.csproj" />
     <Project Path="src/Includis.Core/Includis.Core.csproj" />
     <Project Path="src/Includis.Data/Includis.Data.csproj" />
+    <Project Path="src/Includis.Data.PostgreSql/Includis.Data.PostgreSql.csproj" />
+    <Project Path="src/Includis.Data.SqlServer/Includis.Data.SqlServer.csproj" />
     <Project Path="src/Includis.EdgeCollector/Includis.EdgeCollector.csproj" />
     <Project Path="src/Includis.Infrastructure/Includis.Infrastructure.csproj" />
     <Project Path="src/Includis.Kpi/Includis.Kpi.csproj" />

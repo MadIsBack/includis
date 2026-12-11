@@ -39,3 +39,69 @@ public sealed record MaterialLot(Guid Id, string Number, Guid MaterialId, Guid P
 
     public DateOnly? BestBefore { get; init; }
 }
+
+/// <summary>Art einer Zuführstelle.</summary>
+public enum FeedPointKind
+{
+    Silo,
+    Dryer,
+    Hopper,
+    Doser,
+}
+
+/// <summary>Bestandteil des Materials im Teil.</summary>
+public enum MaterialComponent
+{
+    Virgin,
+    Masterbatch,
+    Regrind,
+    Additive,
+    Insert,
+}
+
+/// <summary>
+/// Zuführstelle: Silo, Trockner, Trichter oder Dosiergerät. <see cref="FeedsId"/> = nächste Stelle in Richtung
+/// Maschine (Silo → Trockner → Trichter); am Ende steht <see cref="MachineId"/>.
+/// </summary>
+public sealed record FeedPoint(Guid Id, Guid PlantId, string Name, FeedPointKind Kind) : IEntity
+{
+    public Guid? FeedsId { get; init; }
+
+    public Guid? MachineId { get; init; }
+
+    public MaterialComponent Component { get; init; } = MaterialComponent.Virgin;
+
+    /// <summary>Mindestzeit, bis Material von hier an der Maschine ankommt.</summary>
+    public TimeSpan MinTransit { get; init; }
+}
+
+/// <summary>Befüllung: Charge zu einem Zeitpunkt in eine Zuführstelle gefüllt.</summary>
+public sealed record LotFilling(Guid Id, Guid LotId, Guid FeedPointId, DateTimeOffset Timestamp, decimal Quantity) : IEntity
+{
+    public Guid? UserId { get; init; }
+}
+
+/// <summary>Charge in einem Materialstand: sicher enthalten oder möglicherweise (Vermischung im Silo).</summary>
+public sealed record MaterialStateLot(Guid LotId, MaterialComponent Component, bool Certain);
+
+/// <summary>
+/// Materialstand eines Arbeitsplatzes von <see cref="ValidFrom"/> bis <see cref="ValidTo"/>: welche Chargen im Teil
+/// sein können. Jeder Schuss verweist auf genau einen Materialstand.
+/// </summary>
+public sealed record MaterialState(Guid Id, Guid MachineId, DateTimeOffset ValidFrom) : IEntity
+{
+    public DateTimeOffset? ValidTo { get; init; }
+
+    public IReadOnlyList<MaterialStateLot> Lots { get; init; } = [];
+}
+
+/// <summary>Schüsse eines Arbeitsplatzes, die in ein Gebinde gingen.</summary>
+public sealed record ShotRange(Guid MachineId, long FirstShot, long LastShot);
+
+/// <summary>Gebinde mit Fertigteilen und eindeutiger Nummer (z. B. GS1-SSCC).</summary>
+public sealed record Container(Guid Id, string Number, Guid OrderId, Guid ArticleId, long Quantity, DateTimeOffset ClosedAt) : IEntity
+{
+    public IReadOnlyList<ShotRange> Shots { get; init; } = [];
+
+    public Guid? UserId { get; init; }
+}

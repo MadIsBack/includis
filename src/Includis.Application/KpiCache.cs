@@ -13,6 +13,12 @@ namespace Includis.Application;
 /// </summary>
 public sealed record KpiSlice(Guid Id, Guid MachineId, Guid? OrderId, DateTimeOffset Start, DateTimeOffset End, MachineKpiResult Result) : IEntity
 {
+    // Für die Datenbank: das Ergebnis wird als eigene Spalten geladen, nicht über den Konstruktor.
+    private KpiSlice()
+        : this(default, default, null, default, default, null!)
+    {
+    }
+
     public DateTimeOffset ComputedAt { get; init; }
 
     public static Guid KeyOf(Guid machineId, Guid? orderId, DateTimeOffset start, DateTimeOffset end) =>

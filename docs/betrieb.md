@@ -38,11 +38,29 @@ INCLUDIS speichert in SQL Server / Azure SQL (Standard) oder PostgreSQL. Ohne An
 }
 ```
 
-`Provider`: `SqlServer`, `PostgreSql` oder `Files`. Beim Start legt INCLUDIS fehlende Tabellen an (später über Migrationen je Datenbank). Jeder Speicher ist eine Tabelle mit dem Namen des Typs; Listen und verschachtelte Werte stehen als JSON in einer Textspalte. Rohsignale liegen in der Tabelle `Signal` mit Index auf Arbeitsplatz und Zeit.
+`Provider`: `SqlServer`, `PostgreSql` oder `Files`. Beim Start bringt INCLUDIS die Datenbank über Migrationen auf den Stand des Programms (Projekte `Includis.Data.SqlServer` und `Includis.Data.PostgreSql`). Jede Tabelle hat echte Spalten mit Fremdschlüsseln; Zuordnungen (Maschine in Gruppe, Grund für Maschine, Rolle mit Tätigkeiten, Chargen eines Materialstands, Schüsse eines Gebindes) stehen in eigenen Zuordnungstabellen.
 
-**Schichtkennzahlen (Ebene 3):** Kennzahlen über längere Zeiträume werden an den Schichtgrenzen geteilt; abgeschlossene Abschnitte (älter als 15 Minuten) stehen in der Tabelle `KpiSlice` und werden nicht neu gerechnet. Nachträgliche Buchungen, Auftragsereignisse, spät übertragene Signale und Änderungen an Kalender, Gründen, Maschinen oder Einstellungen verwerfen die betroffenen Abschnitte automatisch.
+**Rohdaten (Ebene 1):** `Shot` (ein Schuss/Takt mit Arbeitsplatz, laufender Nummer, Zeit, Taktzeit, Hüben, Auftrag, Auftragsstatus, Werkzeug, Materialstand), `ProcessValue` (Prozesswerte, beim Schuss mit dessen Kennung), `MachineState` (läuft/steht) und `EnergyReading` (Zählerstände). Wird ein Auftragsereignis nachträglich gebucht, ordnet INCLUDIS die Schüsse ab diesem Zeitpunkt neu zu.
 
-**Hinweis:** Bis die Migrationen je Datenbank fertig sind, legt INCLUDIS Tabellen nur in einer neuen, leeren Datenbank an. Nach einem Update mit neuen Tabellen die Datenbank neu anlegen und die Daten erneut übernehmen.
+Teile je Auftrag in einem Zeitraum per SQL (nur Produktion, ohne Anfahrteile beim Rüsten):
+
+```sql
+SELECT o.Number, s.MachineId, SUM(s.Strokes) * o.Multiplier AS Produziert
+FROM Shot s JOIN ProductionOrder o ON o.Id = s.OrderId
+WHERE s.Timestamp >= @von AND s.Timestamp < @bis AND s.OrderStatus = 'Production'
+GROUP BY o.Number, o.Multiplier, s.MachineId;
+```
+
+Neue Migration nach einer Änderung am Datenmodell (für beide Datenbanken):
+
+```bash
+dotnet ef migrations add <Name> --project src/Includis.Data.SqlServer --startup-project src/Includis.Data.SqlServer -o Migrations
+dotnet ef migrations add <Name> --project src/Includis.Data.PostgreSql --startup-project src/Includis.Data.PostgreSql -o Migrations
+```
+
+**Schichtkennzahlen (Ebene 3):** Kennzahlen über längere Zeiträume werden an den Schichtgrenzen geteilt; abgeschlossene Abschnitte (älter als 15 Minuten) stehen in der Tabelle `ShiftKpi` (Kennzahlen als Spalten, Zeiten in Sekunden) und werden nicht neu gerechnet. Nachträgliche Buchungen, Auftragsereignisse, spät übertragene Signale und Änderungen an Kalender, Gründen, Maschinen oder Einstellungen verwerfen die betroffenen Abschnitte automatisch.
+
+**Hinweis:** Datenbanken aus Versionen vor dem Zielschema (Tabelle `Signal`) neu anlegen und die Daten erneut übernehmen.
 
 Bestehende JSON-Ablage (Entwicklung, Pilot, Vorführdaten) einmalig übernehmen, in eine leere Datenbank:
 
@@ -50,7 +68,7 @@ Bestehende JSON-Ablage (Entwicklung, Pilot, Vorführdaten) einmalig übernehmen,
 dotnet Includis.Web.dll import-files <Ordner der JSON-Ablage>
 ```
 
-Die Datenbank-Einstellungen kommen dabei aus `appsettings.json` bzw. Umgebungsvariablen (`Includis__Database__Provider`, `Includis__Database__ConnectionString`). Gemessen: 3,6 Mio. Signale in rund 2 Minuten (PostgreSQL).
+Die Datenbank-Einstellungen kommen dabei aus `appsettings.json` bzw. Umgebungsvariablen (`Includis__Database__Provider`, `Includis__Database__ConnectionString`). Gemessen: 3,6 Mio. Signale (1,6 Mio. Schüsse) in rund 2 Minuten (PostgreSQL), 464 MB statt 850 MB im alten Schema.
 
 Tests gegen eine echte Datenbank: `INCLUDIS_TEST_DB=postgres` (Verbindung in `INCLUDIS_TEST_PG`), `sqlserver` (`INCLUDIS_TEST_SQLSERVER`) oder `sqlite`, dann `dotnet test tests/Includis.Application.Tests`. Die CI macht das für alle drei.
 

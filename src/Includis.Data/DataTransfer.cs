@@ -7,27 +7,28 @@ namespace Includis.Data;
 
 /// <summary>
 /// Übernimmt eine bestehende Ablage (z. B. die JSON-Dateien aus Entwicklung und Pilot) in die Datenbank:
-/// alle Tabellen und die Rohsignale. Die Zieldatenbank muss leer sein.
+/// alle Tabellen in der Reihenfolge ihrer Fremdschlüssel und die Rohdaten. Die Zieldatenbank muss leer sein.
 /// </summary>
 public static class DataTransfer
 {
     public static void Copy(IncludisData source, IDbContextFactory<IncludisDbContext> target, TimeInterval signals, Action<string> log)
     {
+        IncludisDatabase.Migrate(target);
         using (var db = target.CreateDbContext())
         {
-            db.Database.EnsureCreated();
-            if (db.Signals.Any())
+            if (db.Set<Core.Domain.Plant>().Any())
             {
                 throw new InvalidOperationException("Die Zieldatenbank enthält schon Daten.");
             }
         }
 
+        var repositories = typeof(IncludisData).GetProperties()
+            .Where(p => p.PropertyType.IsGenericType && p.PropertyType.GetGenericTypeDefinition() == typeof(IRepository<>))
+            .ToDictionary(p => p.PropertyType.GetGenericArguments()[0]);
         var copy = typeof(DataTransfer).GetMethod(nameof(CopyTable), BindingFlags.NonPublic | BindingFlags.Static)!;
-        foreach (var property in typeof(IncludisData).GetProperties()
-                     .Where(p => p.PropertyType.IsGenericType && p.PropertyType.GetGenericTypeDefinition() == typeof(IRepository<>)))
+        foreach (var type in InDependencyOrder(target, repositories.Keys))
         {
-            var type = property.PropertyType.GetGenericArguments()[0];
-            var count = (int)copy.MakeGenericMethod(type).Invoke(null, [property.GetValue(source), target])!;
+            var count = (int)copy.MakeGenericMethod(type).Invoke(null, [repositories[type].GetValue(source), target])!;
             log($"{type.Name}: {count}");
         }
 
@@ -37,7 +38,8 @@ public static class DataTransfer
             db.SaveChanges();
         }
 
-        // Rohsignale je Arbeitsplatz und Woche, in Blöcken.
+        // Rohdaten je Arbeitsplatz und Woche; Schüsse bekommen dabei Auftrag, Werkzeug und Nummer.
+        var store = new EfSignalStore(target);
         long total = 0;
         foreach (var machine in source.Machines.All())
         {
@@ -47,10 +49,7 @@ public static class DataTransfer
                 var chunk = source.Signals.Read(machine.Id, new TimeInterval(start, end));
                 foreach (var block in chunk.Chunk(20_000))
                 {
-                    using var db = target.CreateDbContext();
-                    db.ChangeTracker.AutoDetectChangesEnabled = false;
-                    db.Signals.AddRange(block.Select(s => new SignalRow { MachineId = s.MachineId, Timestamp = s.Timestamp, Kind = s.Kind, Value = s.Value, Channel = s.Channel }));
-                    db.SaveChanges();
+                    store.Append(block);
                     total += block.Length;
                 }
             }
@@ -59,15 +58,52 @@ public static class DataTransfer
         }
     }
 
+    /// <summary>Tabellen so sortiert, dass jede nach den Tabellen kommt, auf die sie verweist.</summary>
+    private static List<Type> InDependencyOrder(IDbContextFactory<IncludisDbContext> target, IEnumerable<Type> types)
+    {
+        using var db = target.CreateDbContext();
+        var pending = types.ToList();
+        var done = new List<Type>();
+        while (pending.Count > 0)
+        {
+            var next = pending.First(t => db.Model.FindEntityType(t)!.GetForeignKeys()
+                .Select(fk => fk.PrincipalEntityType.ClrType)
+                .Concat(ChildTables.All.Where(c => c.Owner == t).SelectMany(c => c.References.Values))
+                .All(p => p == t || done.Contains(p) || !pending.Contains(p)));
+            done.Add(next);
+            pending.Remove(next);
+        }
+
+        return done;
+    }
+
     private static int CopyTable<T>(IRepository<T> source, IDbContextFactory<IncludisDbContext> target)
         where T : class, Core.Domain.IEntity
     {
         var items = source.All();
-        foreach (var block in items.Chunk(5_000))
+
+        // Selbstbezüge (Gruppe in Gruppe, Silo vor Trockner): Eltern zuerst.
+        var ordered = new List<T>();
+        var parentProperty = typeof(T).GetProperties().FirstOrDefault(p => p.PropertyType == typeof(Guid?) && p.Name is "ParentId" or "FeedsId");
+        if (parentProperty is null)
         {
-            using var db = target.CreateDbContext();
-            db.Set<T>().AddRange(block);
-            db.SaveChanges();
+            ordered.AddRange(items);
+        }
+        else
+        {
+            var left = items.ToList();
+            while (left.Count > 0)
+            {
+                var ready = left.Where(i => parentProperty.GetValue(i) is not Guid p || ordered.Any(o => o.Id == p) || left.All(l => l.Id != p)).ToList();
+                ordered.AddRange(ready);
+                left.RemoveAll(ready.Contains);
+            }
+        }
+
+        var repository = new EfRepository<T>(target);
+        foreach (var block in ordered.Chunk(5_000))
+        {
+            repository.AddRange(block);
         }
 
         return items.Count;

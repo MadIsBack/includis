@@ -18,6 +18,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Includis.Infrastructure\Includis.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Includis.Data\Includis.Data.csproj" />
+    <ProjectReference Include="..\..\src\Includis.Data.SqlServer\Includis.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\src\Includis.Data.PostgreSql\Includis.Data.PostgreSql.csproj" />
   </ItemGroup>
 
 </Project>
