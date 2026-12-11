@@ -2,12 +2,7 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @implements IDisposable
-@inject IncludisData Data
-@inject OrderService Orders
-@inject DowntimeService Downtimes
-@inject GroupService Groups
-@inject ReasonService Reasons
-@inject TimeProvider Time
+@inject IShopfloorApi Api
 
 <PageTitle>Laufzeiten – INCLUDIS 10.1</PageTitle>
 
@@ -16,7 +11,7 @@
    rot = ohne Grund. *@
 <PageHeader Title="Laufzeiten" Description="Lauf- und Stillstandszeiten aller Arbeitsplätze im Zeitstrahl. Stillstände anklicken (auch mehrere) und rechts den Grund buchen.">
     <Actions>
-        <div style="min-width: 240px"><MachineSelect @bind-Value="selection" OnChanged="Load" /></div>
+        <div style="min-width: 240px"><MachineSelect @bind-Value="selection" OnChanged="Reload" /></div>
         <div class="btn-group" role="group" aria-label="Zeitraum">
             @foreach (var (key, label) in Windows)
             {
@@ -54,7 +49,7 @@
             </div>
             @foreach (var row in rows)
             {
-                var m = row.Machine;
+                var m = row;
                 <div class="rt-label">
                     <strong>@m.Number</strong> <span class="caption">@m.Name</span>
                     <div class="caption">@Fmt.Percent(row.RunShare) Laufzeit · @row.Unbooked ohne Grund</div>
@@ -62,19 +57,19 @@
                 <div class="rt-track">
                     @foreach (var off in row.OffPlan)
                     {
-                        <span class="rt-off" style="left: @X(off.Start)%; width: @W(off)%"></span>
+                        <span class="rt-off" style="left: @X(off.Start)%; width: @W(off.Start, off.End)%"></span>
                     }
                     @foreach (var run in row.Running)
                     {
-                        <span class="rt-run" style="left: @X(run.Start)%; width: @W(run)%"></span>
+                        <span class="rt-run" style="left: @X(run.Start)%; width: @W(run.Start, run.End)%"></span>
                     }
                     @foreach (var stop in row.Stops.Where(s => !s.IsShortStop))
                     {
-                        var key = Key(m.Id, stop);
-                        var kind = stop.Reason is null || stop.Reason.IsUnbookedDefault ? "unbooked" : stop.Reason.Status == DowntimeStatus.Planned ? "planned" : "booked";
-                        var tip = $"{m.Number}: {Local(stop.Interval.Start)}–{Local(stop.Interval.End)} · {Fmt.Minutes(stop.Interval.Duration)} · {stop.Reason?.Name ?? "ohne Grund"}";
+                        var key = Key(m.MachineId, stop);
+                        var kind = stop.Unbooked ? "unbooked" : stop.Planned ? "planned" : "booked";
+                        var tip = $"{m.Number}: {Local(stop.Start)}–{Local(stop.End)} · {Fmt.Minutes(stop.Duration)} · {stop.ReasonName ?? "ohne Grund"}";
                         <button class="rt-stop @kind @(selected.ContainsKey(key) ? "selected" : string.Empty)" title="@tip" aria-label="@tip" aria-pressed="@selected.ContainsKey(key)"
-                                style="left: @X(stop.Interval.Start)%; width: @W(stop.Interval)%" @onclick="() => Toggle(m, stop)"></button>
+                                style="left: @X(stop.Start)%; width: @W(stop.Start, stop.End)%" @onclick="() => Toggle(m, stop)"></button>
                     }
                     <span class="rt-now" style="left: @X(now)%"></span>
                 </div>
@@ -95,12 +90,12 @@
         }
         else
         {
-            var total = selected.Values.Aggregate(TimeSpan.Zero, (a, s) => a + s.Stop.Interval.Duration);
+            var total = selected.Values.Aggregate(TimeSpan.Zero, (a, s) => a + s.Stop.Duration);
             <p><strong>@selected.Count Stillstand@(selected.Count == 1 ? string.Empty : "e")</strong>, zusammen @Fmt.Minutes(total)</p>
             <ul class="list-unstyled small mb-3" style="max-height: 160px; overflow: auto">
-                @foreach (var s in selected.Values.OrderBy(s => s.Machine.Number).ThenBy(s => s.Stop.Interval.Start))
+                @foreach (var s in selected.Values.OrderBy(s => s.Row.Number).ThenBy(s => s.Stop.Start))
                 {
-                    <li>@s.Machine.Number · @Local(s.Stop.Interval.Start)–@Local(s.Stop.Interval.End) · @(s.Stop.Reason?.Name ?? "ohne Grund")</li>
+                    <li>@s.Row.Number · @Local(s.Stop.Start)–@Local(s.Stop.End) · @(s.Stop.ReasonName ?? "ohne Grund")</li>
                 }
             </ul>
             @if (!canBook)
@@ -109,7 +104,7 @@
             }
             else
             {
-                var reasons = CommonReasons();
+                var reasons = commonReasons;
                 @if (reasons.Count == 0)
                 {
                     <div class="alert alert-warning">Für diese Auswahl gibt es keinen gemeinsamen Grund. Bitte Maschinen getrennt buchen.</div>
@@ -120,178 +115,141 @@
                     <div class="rt-reasons">
                         @foreach (var r in g)
                         {
-                            <button class="btn btn-outline-secondary" @onclick="() => Book(r.Id)">@r.Name @if (r.Status == DowntimeStatus.Planned) { <span class="tag">geplant</span> }</button>
+                            <button class="btn btn-outline-secondary" @onclick="() => Book(r.Id)">@r.Name @if (r.Planned) { <span class="tag">geplant</span> }</button>
                         }
                     </div>
                 }
             }
-            <button class="btn btn-subtle mt-3" @onclick="() => selected.Clear()">Auswahl aufheben</button>
+            <button class="btn btn-subtle mt-3" @onclick="ClearSelection">Auswahl aufheben</button>
         }
     </aside>
 </div>
 
 @code {
-    private sealed record Row(Machine Machine, IReadOnlyList<TimeInterval> Running, IReadOnlyList<StopInfo> Stops, IReadOnlyList<TimeInterval> OffPlan, double? RunShare, int Unbooked);
+    private sealed record Pick(RuntimeRow Row, StopDto Stop);
 
-    private sealed record Pick(Machine Machine, StopInfo Stop);
-
-    private static readonly (string Key, string Label)[] Windows = [("shift", "Schicht"), ("today", "Heute"), ("24h", "24 Stunden"), ("yesterday", "Gestern")];
+    private static readonly (RuntimeWindow Key, string Label)[] Windows =
+        [(RuntimeWindow.Shift, "Schicht"), (RuntimeWindow.Today, "Heute"), (RuntimeWindow.Last24Hours, "24 Stunden"), (RuntimeWindow.Yesterday, "Gestern")];
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
-    private string selection = "*";
-    private string window = "24h";
+    private string selection = Selection.All;
+    private RuntimeWindow window = RuntimeWindow.Last24Hours;
     private DateTimeOffset from;
     private DateTimeOffset to;
     private DateTimeOffset now;
-    private List<Row> rows = [];
+    private IReadOnlyList<RuntimeRow> rows = [];
     private readonly Dictionary<string, Pick> selected = [];
+    private IReadOnlyList<DowntimeReasonDto> commonReasons = [];
     private TimeZoneInfo tz = TimeZoneInfo.Local;
     private bool canBook;
-    private Guid? userId;
     private string? message;
     private bool isError;
     private Timer? timer;
 
     private string WindowLabel => $"{TimeZoneInfo.ConvertTime(from, tz):dd.MM. HH:mm} – {TimeZoneInfo.ConvertTime(to, tz):dd.MM. HH:mm}";
 
-    private int UnbookedCount => rows.Sum(r => r.Stops.Count(s => !s.IsShortStop && (s.Reason is null || s.Reason.IsUnbookedDefault)));
+    private int UnbookedCount => rows.Sum(r => r.Unbooked);
 
     protected override async Task OnInitializedAsync()
     {
         var user = (await AuthState).User;
-        canBook = user.HasClaim(ClaimNames.Activity, Activities.DowntimeBook);
-        userId = Fmt.UserId(user);
-        Load();
-        timer = new Timer(_ => InvokeAsync(() =>
+        canBook = user.HasClaim(ClaimNames.Activity, Core.Security.Activities.DowntimeBook);
+        await Load();
+        timer = new Timer(_ => InvokeAsync(async () =>
         {
-            Load();
+            await Load();
             StateHasChanged();
         }), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
     public void Dispose() => timer?.Dispose();
 
-    private void SetWindow(string key)
+    private async Task SetWindow(RuntimeWindow key)
     {
         window = key;
-        selected.Clear();
-        Load();
+        await Reload();
     }
 
-    private void Load()
+    private async Task Reload()
     {
-        now = Time.GetUtcNow();
-        var machines = MachineSelect.Resolve(selection, Data, Groups);
-        var first = machines.FirstOrDefault() ?? Data.Machines.All().FirstOrDefault();
-        if (first is null)
-        {
-            rows = [];
-            return;
-        }
+        selected.Clear();
+        commonReasons = [];
+        await Load();
+    }
 
-        tz = Data.TimeZoneOf(first);
-        var calendar = Data.CalendarOf(first);
-        var today = calendar.GetProductionDay(now);
-        var dayStart = calendar.Model.ProductionDayStart;
-        DateTimeOffset At(DateOnly d)
-        {
-            var local = d.ToDateTime(dayStart);
-            return new DateTimeOffset(local, tz.GetUtcOffset(local));
-        }
+    private async Task Load()
+    {
+        var board = await Api.RuntimeAsync(selection, window);
+        (from, to, now, rows) = (board.From, board.To, board.Now, board.Rows);
+        tz = TimeZoneInfo.TryFindSystemTimeZoneById(board.TimeZone, out var z) ? z : TimeZoneInfo.Local;
 
-        (from, to) = window switch
-        {
-            "shift" => calendar.GetShifts(new TimeInterval(now.AddHours(-12), now.AddHours(1))).FirstOrDefault(s => s.Interval.Contains(now)) is { } s
-                ? (s.Interval.Start, s.Interval.End)
-                : (now.AddHours(-8), now),
-            "24h" => (now.AddHours(-24), now),
-            "yesterday" => (At(today.AddDays(-1)), At(today)),
-            _ => (At(today), At(today.AddDays(1))),
-        };
-
-        var shown = new TimeInterval(from, to < now ? to : now);
-        rows = [.. machines.Select(m =>
-        {
-            var running = Orders.RunningIntervals(m, shown);
-            var stops = m.Kind == WorkplaceKind.Manual ? [] : Downtimes.Stops(m.Id, shown);
-            var planned = Data.CalendarOf(m).GetPlannedIntervals(shown);
-            var off = IntervalSet.Subtract([shown], planned);
-            var plannedTime = IntervalSet.TotalDuration(planned);
-            var share = plannedTime > TimeSpan.Zero ? IntervalSet.TotalDuration(IntervalSet.Intersect(running, planned)) / plannedTime : (double?)null;
-            return new Row(m, running, stops, off, share, stops.Count(x => !x.IsShortStop && (x.Reason is null || x.Reason.IsUnbookedDefault)));
-        })];
-
-        // Auswahl auf die neu berechneten Stillstände abbilden.
+        // Auswahl auf die neu geladenen Stillstände abbilden.
         foreach (var key in selected.Keys.ToList())
         {
             var p = selected[key];
-            var fresh = rows.FirstOrDefault(r => r.Machine.Id == p.Machine.Id)?.Stops.FirstOrDefault(s => s.Interval.Start == p.Stop.Interval.Start);
-            if (fresh is null)
+            var row = rows.FirstOrDefault(r => r.MachineId == p.Row.MachineId);
+            var fresh = row?.Stops.FirstOrDefault(s => s.Start == p.Stop.Start);
+            if (row is null || fresh is null)
             {
                 selected.Remove(key);
             }
             else
             {
-                selected[key] = p with { Stop = fresh };
+                selected[key] = new Pick(row, fresh);
             }
         }
     }
 
-    private static string Key(Guid machineId, StopInfo stop) => $"{machineId:N}-{stop.Interval.Start.UtcTicks}";
+    private static string Key(Guid machineId, StopDto stop) => $"{machineId:N}-{stop.Start.UtcTicks}";
 
-    private void Toggle(Machine m, StopInfo stop)
+    private async Task Toggle(RuntimeRow row, StopDto stop)
     {
-        var key = Key(m.Id, stop);
+        var key = Key(row.MachineId, stop);
         if (!selected.Remove(key))
         {
-            selected[key] = new Pick(m, stop);
+            selected[key] = new Pick(row, stop);
         }
 
         message = null;
+        await LoadReasons();
     }
 
-    private void SelectAllUnbooked()
+    private async Task SelectAllUnbooked()
     {
         foreach (var r in rows)
         {
-            foreach (var s in r.Stops.Where(s => !s.IsShortStop && (s.Reason is null || s.Reason.IsUnbookedDefault)))
+            foreach (var s in r.Stops.Where(s => !s.IsShortStop && s.Unbooked))
             {
-                selected[Key(r.Machine.Id, s)] = new Pick(r.Machine, s);
+                selected[Key(r.MachineId, s)] = new Pick(r, s);
             }
         }
+
+        await LoadReasons();
     }
 
-    /// <summary>Gründe, die an allen ausgewählten Maschinen gelten.</summary>
-    private List<DowntimeReason> CommonReasons()
+    private void ClearSelection()
     {
-        var machineIds = selected.Values.Select(s => s.Machine.Id).Distinct().ToList();
-        IEnumerable<DowntimeReason>? common = null;
-        foreach (var id in machineIds)
-        {
-            var list = Reasons.DowntimeReasonsFor(id);
-            common = common is null ? list : common.Where(r => list.Any(x => x.Id == r.Id)).ToList();
-        }
-
-        return [.. common ?? []];
+        selected.Clear();
+        commonReasons = [];
     }
 
-    private void Book(Guid reasonId)
+    /// <summary>Gründe, die an allen ausgewählten Arbeitsplätzen gelten.</summary>
+    private async Task LoadReasons() =>
+        commonReasons = selected.Count == 0 ? [] : await Api.DowntimeReasonsAsync([.. selected.Values.Select(s => s.Row.MachineId).Distinct()]);
+
+    private async Task Book(Guid reasonId)
     {
         try
         {
-            foreach (var p in selected.Values)
-            {
-                Downtimes.Assign(p.Machine.Id, p.Stop.Interval, reasonId, userId);
-            }
-
-            message = $"{selected.Count} Stillstand{(selected.Count == 1 ? string.Empty : "e")} gebucht: {Data.DowntimeReasons.Get(reasonId)?.Name}.";
+            var result = await Api.BookStopsAsync(new BookStopsRequest(reasonId, [.. selected.Values.Select(p => new StopRef(p.Row.MachineId, p.Stop.Start, p.Stop.End))]));
+            message = result.Message;
             isError = false;
-            selected.Clear();
-            Load();
+            ClearSelection();
+            await Load();
         }
-        catch (IncludisException ex)
+        catch (Exception ex) when (ex is IncludisException or ApiException or Backend.ForbiddenException)
         {
             message = ex.Message;
             isError = true;
@@ -319,6 +277,6 @@
     private string X(DateTimeOffset t) =>
         Math.Clamp((t - from).TotalSeconds / (to - from).TotalSeconds * 100, 0, 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
-    private string W(TimeInterval i) =>
-        Math.Max(0.25, ((i.End < to ? i.End : to) - (i.Start > from ? i.Start : from)).TotalSeconds / (to - from).TotalSeconds * 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+    private string W(DateTimeOffset start, DateTimeOffset end) =>
+        Math.Max(0.25, ((end < to ? end : to) - (start > from ? start : from)).TotalSeconds / (to - from).TotalSeconds * 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 }
