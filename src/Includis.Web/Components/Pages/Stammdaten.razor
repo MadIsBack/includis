@@ -13,7 +13,7 @@
 <ul class="nav nav-tabs mb-3">
     @foreach (var t in tabs)
     {
-        <li class="nav-item"><button class="nav-link @(tab == t ? "active" : string.Empty)" @onclick="() => { tab = t; message = null; }">@t</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == t ? "active" : string.Empty)" @onclick="() => { tab = t; message = null; Cancel(); }">@t</button></li>
     }
 </ul>
 
@@ -26,138 +26,269 @@
 {
     case "Arbeitsplätze":
         <section class="surface p-0"><div class="table-wrap">
-        <table class="table table-sm align-middle">
-            <thead><tr><th>Nummer</th><th>Name</th><th>Art</th><th>Gruppen</th><th>Werk</th><th>Kurzstillstand [s]</th><th>Toleranz −/+ [%]</th><th>Signalquelle</th><th></th></tr></thead>
+        <table class="table table-sm align-middle master">
+            <thead><tr><th>Nummer</th><th>Name</th><th>Art</th><th>Gruppen</th><th>Werk</th><th class="num">Kurzstillstand [s]</th><th class="num">Toleranz −/+ [%]</th><th>Signalquelle</th><th></th></tr></thead>
             <tbody>
                 @foreach (var m in machines)
                 {
-                    <tr>
-                        <td><input class="form-control form-control-sm" @bind="m.Number" /></td>
-                        <td><input class="form-control form-control-sm" @bind="m.Name" /></td>
-                        <td><select class="form-select form-select-sm" @bind="m.Kind"><option value="@WorkplaceKind.Machine">Maschine</option><option value="@WorkplaceKind.Manual">Handarbeitsplatz</option></select></td>
-                        <td class="caption" style="max-width: 200px">@string.Join(", ", Groups.Tree().Where(n => n.Group.MachineIds.Contains(m.Id)).Select(n => n.Group.Name))</td>
-                        <td><select class="form-select form-select-sm" @bind="m.PlantId">@foreach (var p in Data.Plants.All()) { <option value="@p.Id">@p.Name</option> }</select></td>
-                        <td><input class="form-control form-control-sm" type="number" @bind="m.ShortStopSeconds" /></td>
-                        <td class="d-flex gap-1"><input class="form-control form-control-sm" type="number" @bind="m.TolMinus" /><input class="form-control form-control-sm" type="number" @bind="m.TolPlus" /></td>
-                        <td><input class="form-control form-control-sm" placeholder="modbus://10.0.0.5:502?unit=1" @bind="m.Source" /></td>
-                        <td><button class="btn btn-sm btn-success" @onclick="() => SaveMachine(m)">Speichern</button></td>
-                    </tr>
+                    @if (editing == m.Id)
+                    {
+                        <tr class="edit-row"><td colspan="9">
+                            <div class="row g-2">
+                                <div class="col-md-2"><label class="form-label">Nummer</label><input class="form-control" @bind="m.Number" /></div>
+                                <div class="col-md-3"><label class="form-label">Name</label><input class="form-control" @bind="m.Name" /></div>
+                                <div class="col-md-2"><label class="form-label">Art</label><select class="form-select" @bind="m.Kind"><option value="@WorkplaceKind.Machine">Maschine</option><option value="@WorkplaceKind.Manual">Handarbeitsplatz</option></select></div>
+                                <div class="col-md-2"><label class="form-label">Werk</label><select class="form-select" @bind="m.PlantId">@foreach (var pl in Data.Plants.All()) { <option value="@pl.Id">@pl.Name</option> }</select></div>
+                                <div class="col-md-3"><label class="form-label">Kalender</label><select class="form-select" @bind="m.CalendarText"><option value="">Kalender des Werks</option>@foreach (var c in Data.Calendars.All()) { <option value="@c.Id">@c.Name</option> }</select></div>
+                                <div class="col-md-2"><label class="form-label">Kurzstillstand [s]</label><input class="form-control" type="number" min="0" @bind="m.ShortStopSeconds" /></div>
+                                <div class="col-md-2"><label class="form-label">Taktzeittoleranz − [%]</label><input class="form-control" type="number" @bind="m.TolMinus" /></div>
+                                <div class="col-md-2"><label class="form-label">Taktzeittoleranz + [%]</label><input class="form-control" type="number" @bind="m.TolPlus" /></div>
+                                <div class="col-md-6"><label class="form-label">Signalquelle</label><input class="form-control" placeholder="modbus://10.0.0.5:502?unit=1" @bind="m.Source" /></div>
+                            </div>
+                            <div class="form-text">Gruppen werden unter <a href="stammdaten/gruppen">Gruppen</a> zusammengestellt.</div>
+                            <EditButtons OnSave="() => SaveMachine(m)" OnCancel="Cancel" />
+                        </td></tr>
+                    }
+                    else
+                    {
+                        <tr class="clickable" @onclick="() => Edit(m.Id)">
+                            <td><strong>@m.Number</strong></td>
+                            <td>@m.Name</td>
+                            <td>@(m.Kind == WorkplaceKind.Manual ? "Handarbeitsplatz" : "Maschine")</td>
+                            <td class="caption" style="max-width: 220px">@string.Join(", ", Groups.Tree().Where(n => n.Group.MachineIds.Contains(m.Id)).Select(n => n.Group.Name))</td>
+                            <td>@Data.Plants.Get(m.PlantId)?.Name</td>
+                            <td class="num">@m.ShortStopSeconds</td>
+                            <td class="num">@m.TolMinus / @m.TolPlus</td>
+                            <td class="caption">@m.Source</td>
+                            <td class="text-end"><button class="btn btn-sm btn-link" @onclick:stopPropagation @onclick="() => Edit(m.Id)">Bearbeiten</button></td>
+                        </tr>
+                    }
                 }
             </tbody>
         </table>
         </div></section>
-        <button class="btn btn-outline-primary" @onclick="AddMachine">Arbeitsplatz hinzufügen</button> <span class="caption ms-2">Gruppen werden unter <a href="stammdaten/gruppen">Gruppen</a> zusammengestellt.</span>
+        <button class="btn btn-outline-primary" @onclick="AddMachine">Arbeitsplatz hinzufügen</button>
         break;
 
     case "Werkzeuge":
         <section class="surface p-0"><div class="table-wrap">
-        <table class="table table-sm align-middle">
-            <thead><tr><th>Nummer</th><th>Name</th><th>Kavitäten aktuell</th><th>Kavitäten max.</th><th>Gleichzeitig auf Maschinen</th><th>Standmenge [Hübe]</th><th>Warnung ab [%]</th><th></th></tr></thead>
+        <table class="table table-sm align-middle master">
+            <thead><tr><th>Nummer</th><th>Name</th><th class="num">Kavitäten aktuell / max.</th><th>Artikel</th><th class="num">Gleichzeitig auf</th><th class="num">Standmenge [Hübe]</th><th class="num">Stand [Hübe]</th><th></th></tr></thead>
             <tbody>
                 @foreach (var t in tools)
                 {
-                    <tr>
-                        <td><input class="form-control form-control-sm" @bind="t.Number" /></td>
-                        <td><input class="form-control form-control-sm" @bind="t.Name" /></td>
-                        <td><input class="form-control form-control-sm" type="number" min="1" @bind="t.Multiplier" /></td>
-                        <td><input class="form-control form-control-sm" type="number" min="1" placeholder="= aktuell" @bind="t.Max" /></td>
-                        <td><input class="form-control form-control-sm" type="number" min="1" @bind="t.Parallel" /></td>
-                        <td><input class="form-control form-control-sm" type="number" @bind="t.Life" /></td>
-                        <td><input class="form-control form-control-sm" type="number" @bind="t.WarnPercent" /></td>
-                        <td><button class="btn btn-sm btn-success" @onclick="() => SaveTool(t)">Speichern</button></td>
-                    </tr>
+                    @if (editing == t.Id)
+                    {
+                        <tr class="edit-row"><td colspan="8">
+                            <div class="row g-2">
+                                <div class="col-md-2"><label class="form-label">Nummer</label><input class="form-control" @bind="t.Number" /></div>
+                                <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" @bind="t.Name" /></div>
+                                <div class="col-md-2"><label class="form-label">Kavitäten aktuell</label><input class="form-control" type="number" min="1" @bind="t.Multiplier" /></div>
+                                <div class="col-md-2"><label class="form-label">Kavitäten max.</label><input class="form-control" type="number" min="1" placeholder="= aktuell" @bind="t.Max" /></div>
+                                <div class="col-md-2"><label class="form-label">Gleichzeitig auf Maschinen</label><input class="form-control" type="number" min="1" @bind="t.Parallel" /></div>
+                                <div class="col-md-2"><label class="form-label">Standmenge [Hübe]</label><input class="form-control" type="number" @bind="t.Life" /></div>
+                                <div class="col-md-2"><label class="form-label">Warnung ab [%]</label><input class="form-control" type="number" @bind="t.WarnPercent" /></div>
+                            </div>
+                            <h3 class="h6 mt-3 mb-1">Kavitäten je Artikel</h3>
+                            <div class="form-text mb-1">Nur für Werkzeuge, aus denen verschiedene Artikel fallen (z. B. linkes und rechtes Teil). Leer = alle Kavitäten für einen Artikel.</div>
+                            @foreach (var c in t.Cavities)
+                            {
+                                <div class="d-flex gap-2 mb-1 align-items-center">
+                                    <select class="form-select form-select-sm" style="max-width: 320px" @bind="c.ArticleId">@foreach (var ar in Data.Articles.All().OrderBy(x => x.Number)) { <option value="@ar.Id">@ar.Number · @ar.Name</option> }</select>
+                                    <span class="caption">aktuell</span><input class="form-control form-control-sm" style="max-width: 80px" type="number" min="1" @bind="c.Active" />
+                                    <span class="caption">max.</span><input class="form-control form-control-sm" style="max-width: 80px" type="number" min="1" @bind="c.Max" />
+                                    <button class="btn btn-sm btn-link text-danger" @onclick="() => t.Cavities.Remove(c)">entfernen</button>
+                                </div>
+                            }
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => t.Cavities.Add(new CavityRow { ArticleId = Data.Articles.All().Select(x => x.Id).FirstOrDefault(), Active = 1, Max = 1 })">Artikel hinzufügen</button>
+                            <EditButtons OnSave="() => SaveTool(t)" OnCancel="Cancel" />
+                        </td></tr>
+                    }
+                    else
+                    {
+                        <tr class="clickable" @onclick="() => Edit(t.Id)">
+                            <td><strong>@t.Number</strong></td>
+                            <td>@t.Name</td>
+                            <td class="num">@t.Multiplier / @(t.Max ?? t.Multiplier)</td>
+                            <td class="caption">@string.Join(", ", t.Cavities.Select(c => $"{Data.Articles.Get(c.ArticleId)?.Number} ×{c.Active}"))</td>
+                            <td class="num">@t.Parallel</td>
+                            <td class="num">@(t.Life is { } l ? Fmt.Number(l) : "–")</td>
+                            <td class="num">@Fmt.Number(t.Strokes)</td>
+                            <td class="text-end"><button class="btn btn-sm btn-link" @onclick:stopPropagation @onclick="() => Edit(t.Id)">Bearbeiten</button></td>
+                        </tr>
+                    }
                 }
             </tbody>
         </table>
         </div></section>
-        <button class="btn btn-outline-primary" @onclick="() => tools.Add(new ToolRow { Id = Guid.NewGuid(), Multiplier = 1, Parallel = 1, WarnPercent = 90 })">Werkzeug hinzufügen</button>
+        <button class="btn btn-outline-primary" @onclick="AddTool">Werkzeug hinzufügen</button>
         break;
 
     case "Artikel":
         <section class="surface p-0"><div class="table-wrap">
-        <table class="table table-sm align-middle">
-            <thead><tr><th>Nummer</th><th>Name</th><th>Soll-Takt [s]</th><th></th></tr></thead>
+        <table class="table table-sm align-middle master">
+            <thead><tr><th>Nummer</th><th>Name</th><th class="num">Soll-Takt [s]</th><th>Materialien</th><th></th></tr></thead>
             <tbody>
                 @foreach (var a in articles)
                 {
-                    <tr>
-                        <td><input class="form-control form-control-sm" @bind="a.Number" /></td>
-                        <td><input class="form-control form-control-sm" @bind="a.Name" /></td>
-                        <td><input class="form-control form-control-sm" @bind="a.Cycle" /></td>
-                        <td><button class="btn btn-sm btn-success" @onclick="() => SaveArticle(a)">Speichern</button></td>
-                    </tr>
+                    @if (editing == a.Id)
+                    {
+                        <tr class="edit-row"><td colspan="5">
+                            <div class="row g-2">
+                                <div class="col-md-3"><label class="form-label">Nummer</label><input class="form-control" @bind="a.Number" /></div>
+                                <div class="col-md-5"><label class="form-label">Name</label><input class="form-control" @bind="a.Name" /></div>
+                                <div class="col-md-2"><label class="form-label">Soll-Takt [s]</label><input class="form-control" @bind="a.Cycle" /></div>
+                            </div>
+                            <h3 class="h6 mt-3 mb-1">Materialien (Vorlage für neue Aufträge)</h3>
+                            @foreach (var mt in a.Materials)
+                            {
+                                <div class="d-flex gap-2 mb-1 align-items-center">
+                                    <select class="form-select form-select-sm" style="max-width: 320px" @bind="mt.MaterialId">@foreach (var ma in Data.Materials.All().OrderBy(x => x.Number)) { <option value="@ma.Id">@ma.Number · @ma.Name (@ma.Unit)</option> }</select>
+                                    <input class="form-control form-control-sm" style="max-width: 120px" @bind="mt.Quantity" />
+                                    <select class="form-select form-select-sm" style="max-width: 160px" @bind="mt.PerPart"><option value="true">je Teil</option><option value="false">je Auftrag</option></select>
+                                    <button class="btn btn-sm btn-link text-danger" @onclick="() => a.Materials.Remove(mt)">entfernen</button>
+                                </div>
+                            }
+                            @if (Data.Materials.All().Count > 0)
+                            {
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => a.Materials.Add(new MaterialRow { MaterialId = Data.Materials.All().Select(x => x.Id).First(), Quantity = 1, PerPart = true })">Material hinzufügen</button>
+                            }
+                            else
+                            {
+                                <div class="form-text">Noch keine Materialien angelegt (Material und Chargen).</div>
+                            }
+                            <EditButtons OnSave="() => SaveArticle(a)" OnCancel="Cancel" />
+                        </td></tr>
+                    }
+                    else
+                    {
+                        <tr class="clickable" @onclick="() => Edit(a.Id)">
+                            <td><strong>@a.Number</strong></td>
+                            <td>@a.Name</td>
+                            <td class="num">@(string.IsNullOrEmpty(a.Cycle) ? "–" : a.Cycle)</td>
+                            <td class="caption">@string.Join(", ", a.Materials.Select(x => Data.Materials.Get(x.MaterialId)?.Number))</td>
+                            <td class="text-end"><button class="btn btn-sm btn-link" @onclick:stopPropagation @onclick="() => Edit(a.Id)">Bearbeiten</button></td>
+                        </tr>
+                    }
                 }
             </tbody>
         </table>
         </div></section>
-        <button class="btn btn-outline-primary" @onclick="() => articles.Add(new ArticleRow { Id = Guid.NewGuid() })">Artikel hinzufügen</button>
+        <button class="btn btn-outline-primary" @onclick="AddArticle">Artikel hinzufügen</button>
         break;
 
     case "Stillstandsgründe":
-        <p class="text-muted small">„Geplant“ rechnet den Stillstand aus der Soll-Laufzeit heraus; „ungeplant“ senkt die Verfügbarkeit – diese Einstellung gilt für alle Maschinen. „Gilt für“ legt fest, an welchen Maschinen oder Gruppen der Grund zur Auswahl steht.</p>
+        <p class="text-muted small">„Geplant“ rechnet den Stillstand aus der Soll-Laufzeit heraus; „ungeplant“ senkt die Verfügbarkeit – diese Einstellung gilt für alle Maschinen. „Betriebsart“: Stillstände beim Rüsten, Abrüsten, Optimieren oder Mustern werden automatisch mit diesem Grund gebucht.</p>
         <section class="surface p-0"><div class="table-wrap">
-        <table class="table table-sm align-middle">
-            <thead><tr><th>Kürzel</th><th>Name</th><th>Kategorie</th><th>Geplant</th><th>Auftragsmangel</th><th title="Stillstände in dieser Betriebsart werden automatisch mit dem Grund gebucht">Betriebsart</th><th>Standard ungebucht</th><th>Gilt für</th><th></th></tr></thead>
+        <table class="table table-sm align-middle master">
+            <thead><tr><th>Kürzel</th><th>Name</th><th>Kategorie</th><th>Einordnung</th><th>Betriebsart</th><th>Gilt für</th><th></th></tr></thead>
             <tbody>
                 @foreach (var r in reasons)
                 {
-                    <tr>
-                        <td><input class="form-control form-control-sm" @bind="r.Code" /></td>
-                        <td><input class="form-control form-control-sm" @bind="r.Name" /></td>
-                        <td><input class="form-control form-control-sm" @bind="r.Category" /></td>
-                        <td><input class="form-check-input" type="checkbox" @bind="r.Planned" /></td>
-                        <td><input class="form-check-input" type="checkbox" @bind="r.OrderShortage" /></td>
-                        <td><select class="form-select form-select-sm" @bind="r.Phase">
-                            <option value="">–</option>
-                            <option value="@nameof(MachinePhase.Setup)">Rüsten</option>
-                            <option value="@nameof(MachinePhase.Teardown)">Abrüsten</option>
-                            <option value="@nameof(MachinePhase.Optimization)">Optimieren</option>
-                            <option value="@nameof(MachinePhase.Sampling)">Mustern</option>
-                        </select></td>
-                        <td><input class="form-check-input" type="checkbox" @bind="r.UnbookedDefault" /></td>
-                        <td><ScopeEditor MachineIds="r.MachineIds" GroupIds="r.GroupIds" /></td>
-                        <td><button class="btn btn-sm btn-success" @onclick="() => SaveReason(r)">Speichern</button></td>
-                    </tr>
+                    @if (editing == r.Id)
+                    {
+                        <tr class="edit-row"><td colspan="7">
+                            <div class="row g-2">
+                                <div class="col-md-2"><label class="form-label">Kürzel</label><input class="form-control" @bind="r.Code" /></div>
+                                <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" @bind="r.Name" /></div>
+                                <div class="col-md-3"><label class="form-label">Kategorie</label><input class="form-control" @bind="r.Category" /></div>
+                                <div class="col-md-3"><label class="form-label">Betriebsart</label><select class="form-select" @bind="r.Phase">
+                                    <option value="">–</option>
+                                    <option value="@nameof(MachinePhase.Setup)">Rüsten</option>
+                                    <option value="@nameof(MachinePhase.Teardown)">Abrüsten</option>
+                                    <option value="@nameof(MachinePhase.Optimization)">Optimieren</option>
+                                    <option value="@nameof(MachinePhase.Sampling)">Mustern</option>
+                                </select></div>
+                                <div class="col-12 d-flex gap-4">
+                                    <div class="form-check"><input class="form-check-input" type="checkbox" id="pl-@r.Id" @bind="r.Planned" /><label class="form-check-label" for="pl-@r.Id">Geplant</label></div>
+                                    <div class="form-check"><input class="form-check-input" type="checkbox" id="am-@r.Id" @bind="r.OrderShortage" /><label class="form-check-label" for="am-@r.Id">Auftragsmangel</label></div>
+                                    <div class="form-check"><input class="form-check-input" type="checkbox" id="ug-@r.Id" @bind="r.UnbookedDefault" /><label class="form-check-label" for="ug-@r.Id">Standard für ungebuchte Stillstände</label></div>
+                                </div>
+                                <div class="col-12"><label class="form-label">Gilt für</label><ScopeEditor MachineIds="r.MachineIds" GroupIds="r.GroupIds" /></div>
+                            </div>
+                            <EditButtons OnSave="() => SaveReason(r)" OnCancel="Cancel" />
+                        </td></tr>
+                    }
+                    else
+                    {
+                        <tr class="clickable" @onclick="() => Edit(r.Id)">
+                            <td><strong>@r.Code</strong></td>
+                            <td>@r.Name</td>
+                            <td>@r.Category</td>
+                            <td>@(r.Planned ? "geplant" : "ungeplant")@(r.OrderShortage ? " · Auftragsmangel" : string.Empty)@(r.UnbookedDefault ? " · Standard ungebucht" : string.Empty)</td>
+                            <td>@PhaseName(r.Phase)</td>
+                            <td class="caption">@Scope(r.MachineIds, r.GroupIds)</td>
+                            <td class="text-end"><button class="btn btn-sm btn-link" @onclick:stopPropagation @onclick="() => Edit(r.Id)">Bearbeiten</button></td>
+                        </tr>
+                    }
                 }
             </tbody>
         </table>
         </div></section>
-        <button class="btn btn-outline-primary" @onclick="() => reasons.Add(new ReasonRow { Id = Guid.NewGuid() })">Grund hinzufügen</button>
+        <button class="btn btn-outline-primary" @onclick="AddReason">Grund hinzufügen</button>
         break;
 
     case "Ausschussgründe":
         <section class="surface p-0"><div class="table-wrap">
-        <table class="table table-sm align-middle">
+        <table class="table table-sm align-middle master">
             <thead><tr><th>Kürzel</th><th>Name</th><th>Gilt für</th><th></th></tr></thead>
             <tbody>
                 @foreach (var r in scrapReasons)
                 {
-                    <tr>
-                        <td><input class="form-control form-control-sm" @bind="r.Code" /></td>
-                        <td><input class="form-control form-control-sm" @bind="r.Name" /></td>
-                        <td><ScopeEditor MachineIds="r.MachineIds" GroupIds="r.GroupIds" /></td>
-                        <td><button class="btn btn-sm btn-success" @onclick="() => SaveScrap(r)">Speichern</button></td>
-                    </tr>
+                    @if (editing == r.Id)
+                    {
+                        <tr class="edit-row"><td colspan="4">
+                            <div class="row g-2">
+                                <div class="col-md-2"><label class="form-label">Kürzel</label><input class="form-control" @bind="r.Code" /></div>
+                                <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" @bind="r.Name" /></div>
+                                <div class="col-12"><label class="form-label">Gilt für</label><ScopeEditor MachineIds="r.MachineIds" GroupIds="r.GroupIds" /></div>
+                            </div>
+                            <EditButtons OnSave="() => SaveScrap(r)" OnCancel="Cancel" />
+                        </td></tr>
+                    }
+                    else
+                    {
+                        <tr class="clickable" @onclick="() => Edit(r.Id)">
+                            <td><strong>@r.Code</strong></td>
+                            <td>@r.Name</td>
+                            <td class="caption">@Scope(r.MachineIds, r.GroupIds)</td>
+                            <td class="text-end"><button class="btn btn-sm btn-link" @onclick:stopPropagation @onclick="() => Edit(r.Id)">Bearbeiten</button></td>
+                        </tr>
+                    }
                 }
             </tbody>
         </table>
         </div></section>
-        <button class="btn btn-outline-primary" @onclick="() => scrapReasons.Add(new ScrapRow { Id = Guid.NewGuid() })">Grund hinzufügen</button>
+        <button class="btn btn-outline-primary" @onclick="AddScrap">Grund hinzufügen</button>
         break;
 
     case "Werke":
         <section class="surface p-0"><div class="table-wrap">
-        <table class="table table-sm align-middle">
+        <table class="table table-sm align-middle master">
             <thead><tr><th>Kürzel</th><th>Name</th><th>Zeitzone</th><th></th></tr></thead>
             <tbody>
-                @foreach (var p in plants)
+                @foreach (var pl in plants)
                 {
-                    <tr>
-                        <td><input class="form-control form-control-sm" @bind="p.Code" /></td>
-                        <td><input class="form-control form-control-sm" @bind="p.Name" /></td>
-                        <td><input class="form-control form-control-sm" @bind="p.TimeZone" /></td>
-                        <td><button class="btn btn-sm btn-success" @onclick="() => SavePlant(p)">Speichern</button></td>
-                    </tr>
+                    @if (editing == pl.Id)
+                    {
+                        <tr class="edit-row"><td colspan="4">
+                            <div class="row g-2">
+                                <div class="col-md-2"><label class="form-label">Kürzel</label><input class="form-control" @bind="pl.Code" /></div>
+                                <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" @bind="pl.Name" /></div>
+                                <div class="col-md-3"><label class="form-label">Zeitzone</label><input class="form-control" placeholder="Europe/Berlin" @bind="pl.TimeZone" /></div>
+                            </div>
+                            <EditButtons OnSave="() => SavePlant(pl)" OnCancel="Cancel" />
+                        </td></tr>
+                    }
+                    else
+                    {
+                        <tr class="clickable" @onclick="() => Edit(pl.Id)">
+                            <td><strong>@pl.Code</strong></td>
+                            <td>@pl.Name</td>
+                            <td>@pl.TimeZone</td>
+                            <td class="text-end"><button class="btn btn-sm btn-link" @onclick:stopPropagation @onclick="() => Edit(pl.Id)">Bearbeiten</button></td>
+                        </tr>
+                    }
                 }
             </tbody>
         </table>
@@ -172,9 +303,11 @@
     private string? message;
     private bool isError;
 
-    private sealed class MachineRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public WorkplaceKind Kind { get; set; } public Guid PlantId { get; set; } public int ShortStopSeconds { get; set; } = 60; public double TolMinus { get; set; } = 10; public double TolPlus { get; set; } = 10; public string? Source { get; set; } public Guid? CalendarId; }
-    private sealed class ToolRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public int Multiplier { get; set; } = 1; public int? Max { get; set; } public int Parallel { get; set; } = 1; public long? Life { get; set; } public double WarnPercent { get; set; } = 90; public long Strokes; public Guid PlantId; }
-    private sealed class ArticleRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public string? Cycle { get; set; } public Guid PlantId; }
+    private sealed class MachineRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public WorkplaceKind Kind { get; set; } public Guid PlantId { get; set; } public int ShortStopSeconds { get; set; } = 60; public double TolMinus { get; set; } = 10; public double TolPlus { get; set; } = 10; public string? Source { get; set; } public Guid? CalendarId; public string CalendarText { get => CalendarId?.ToString() ?? ""; set => CalendarId = Guid.TryParse(value, out var g) ? g : null; } }
+    private sealed class CavityRow { public Guid ArticleId { get; set; } public int Active { get; set; } = 1; public int Max { get; set; } = 1; }
+    private sealed class MaterialRow { public Guid MaterialId { get; set; } public decimal Quantity { get; set; } public bool PerPart { get; set; } = true; }
+    private sealed class ToolRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public int Multiplier { get; set; } = 1; public int? Max { get; set; } public int Parallel { get; set; } = 1; public long? Life { get; set; } public double WarnPercent { get; set; } = 90; public long Strokes; public Guid PlantId; public List<CavityRow> Cavities = []; }
+    private sealed class ArticleRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public string? Cycle { get; set; } public Guid PlantId; public List<MaterialRow> Materials = []; }
     private sealed class ReasonRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Category { get; set; } public bool Planned { get; set; } public bool OrderShortage { get; set; } public string Phase { get; set; } = ""; public bool UnbookedDefault { get; set; } public List<Guid> MachineIds = []; public List<Guid> GroupIds = []; }
     private sealed class ScrapRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public List<Guid> MachineIds = []; public List<Guid> GroupIds = []; }
     private sealed class PlantRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string TimeZone { get; set; } = "Europe/Berlin"; }
@@ -186,9 +319,45 @@
     private List<ScrapRow> scrapReasons = [];
     private List<PlantRow> plants = [];
 
+    private Guid? editing;
+
     private Guid DefaultPlant => Data.Plants.All().Select(p => p.Id).FirstOrDefault();
 
-    protected override void OnInitialized()
+    protected override void OnInitialized() => Load();
+
+    private void Edit(Guid id)
+    {
+        if (editing is not null && editing != id)
+        {
+            Load(); // nicht gespeicherte Änderungen der anderen Zeile verwerfen
+        }
+
+        editing = id;
+        message = null;
+    }
+
+    private void Cancel()
+    {
+        editing = null;
+        Load();
+    }
+
+    private static string PhaseName(string phase) => phase switch
+    {
+        nameof(MachinePhase.Setup) => "Rüsten",
+        nameof(MachinePhase.Teardown) => "Abrüsten",
+        nameof(MachinePhase.Optimization) => "Optimieren",
+        nameof(MachinePhase.Sampling) => "Mustern",
+        _ => string.Empty,
+    };
+
+    private string Scope(List<Guid> machineIds, List<Guid> groupIds)
+    {
+        var names = groupIds.Select(g => Data.Groups.Get(g)?.Name).Concat(machineIds.Select(m => Data.Machines.Get(m)?.Number)).OfType<string>().ToList();
+        return names.Count == 0 ? "alle" : string.Join(", ", names);
+    }
+
+    private void Load()
     {
         machines = [.. Data.Machines.All().OrderBy(m => m.Number).Select(m => new MachineRow
         {
@@ -198,10 +367,12 @@
         tools = [.. Data.Tools.All().OrderBy(t => t.Number).Select(t => new ToolRow
         {
             Id = t.Id, Number = t.Number, Name = t.Name, Multiplier = t.Multiplier, Max = t.MaxMultiplier, Parallel = t.MaxParallelUse, Life = t.ToolLifeStrokes, WarnPercent = t.ToolLifeWarningShare * 100, Strokes = t.StrokesSinceReset, PlantId = t.PlantId,
+            Cavities = [.. t.Cavities.Select(c => new CavityRow { ArticleId = c.ArticleId, Active = c.ActiveCavities, Max = c.MaxCavities })],
         })];
         articles = [.. Data.Articles.All().OrderBy(a => a.Number).Select(a => new ArticleRow
         {
             Id = a.Id, Number = a.Number, Name = a.Name, Cycle = a.TargetCycle?.TotalSeconds.ToString("0.##"), PlantId = a.PlantId,
+            Materials = [.. a.Materials.Select(x => new MaterialRow { MaterialId = x.MaterialId, Quantity = x.Quantity, PerPart = x.PerPart })],
         })];
         reasons = [.. Data.DowntimeReasons.All().OrderBy(r => r.Category).ThenBy(r => r.Name).Select(r => new ReasonRow
         {
@@ -211,7 +382,23 @@
         plants = [.. Data.Plants.All().Select(p => new PlantRow { Id = p.Id, Code = p.Code, Name = p.Name, TimeZone = p.TimeZoneId })];
     }
 
-    private void AddMachine() => machines.Add(new MachineRow { Id = Guid.NewGuid(), PlantId = DefaultPlant });
+    private void AddMachine() => AddNew(machines, new MachineRow { Id = Guid.NewGuid(), PlantId = DefaultPlant }, m => m.Id);
+
+    private void AddTool() => AddNew(tools, new ToolRow { Id = Guid.NewGuid(), Multiplier = 1, Parallel = 1, WarnPercent = 90 }, t => t.Id);
+
+    private void AddArticle() => AddNew(articles, new ArticleRow { Id = Guid.NewGuid() }, a => a.Id);
+
+    private void AddReason() => AddNew(reasons, new ReasonRow { Id = Guid.NewGuid() }, r => r.Id);
+
+    private void AddScrap() => AddNew(scrapReasons, new ScrapRow { Id = Guid.NewGuid() }, r => r.Id);
+
+    /// <summary>Neue Zeile oben einfügen und gleich zum Bearbeiten öffnen.</summary>
+    private void AddNew<T>(List<T> list, T row, Func<T, Guid> id)
+    {
+        Cancel();
+        list.Insert(0, row);
+        editing = id(row);
+    }
 
     private void SaveMachine(MachineRow m)
     {
@@ -247,12 +434,23 @@
             return;
         }
 
-        var existing = Data.Tools.Get(t.Id);
+        if (t.Cavities.Any(c => c.Active < 1 || c.Active > c.Max))
+        {
+            Show("Je Artikel: mindestens eine Kavität, aktuell nicht mehr als möglich.", true);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(t.Number) || Data.Tools.All().Any(x => x.Id != t.Id && x.Number == t.Number.Trim() && x.PlantId == (t.PlantId == Guid.Empty ? DefaultPlant : t.PlantId)))
+        {
+            Show("Die Werkzeugnummer fehlt oder ist schon vergeben.", true);
+            return;
+        }
+
         Data.Tools.Save(new Tool(t.Id, t.PlantId == Guid.Empty ? DefaultPlant : t.PlantId, t.Number, t.Name, t.Multiplier)
         {
             MaxMultiplier = t.Max is > 0 ? t.Max : null,
             MaxParallelUse = Math.Max(1, t.Parallel),
-            Cavities = existing?.Cavities ?? [],
+            Cavities = [.. t.Cavities.Select(c => new ToolCavity(c.ArticleId, c.Max, c.Active))],
             ToolLifeStrokes = t.Life is > 0 ? t.Life : null,
             ToolLifeWarningShare = t.WarnPercent / 100,
             StrokesSinceReset = Data.Tools.Get(t.Id)?.StrokesSinceReset ?? 0,
@@ -265,7 +463,7 @@
         var cycle = Fmt.ParseDouble(a.Cycle);
         Data.Articles.Save(new Article(a.Id, a.PlantId == Guid.Empty ? DefaultPlant : a.PlantId, a.Number, a.Name, cycle > 0 ? TimeSpan.FromSeconds(cycle) : null)
         {
-            Materials = Data.Articles.Get(a.Id)?.Materials ?? [],
+            Materials = [.. a.Materials.Select(x => new MaterialLine(x.MaterialId, x.Quantity, x.PerPart))],
         });
         Show("Gespeichert.");
     }
@@ -292,7 +490,7 @@
         Show("Gespeichert.");
     }
 
-    private void AddPlant() => plants.Add(new PlantRow { Id = Guid.NewGuid() });
+    private void AddPlant() => AddNew(plants, new PlantRow { Id = Guid.NewGuid() }, p => p.Id);
 
     private void SavePlant(PlantRow p)
     {
@@ -310,5 +508,10 @@
     {
         message = text;
         isError = error;
+        if (!error)
+        {
+            editing = null;
+            Load();
+        }
     }
 }

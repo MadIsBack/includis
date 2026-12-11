@@ -432,3 +432,8 @@ h3, .h6 { font-size: 16px; line-height: 22px; font-weight: 600; margin: 0 0 8px;
 .table.overview td.wrap { white-space: normal; min-width: 180px; }
 .table.overview .ell { display: block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
 .table.overview .meter .track { width: 70px; flex: none; }
+
+/* Stammdaten: Tabelle zum Lesen, Zeile klappt zum Bearbeiten auf */
+table.master tr.clickable { cursor: pointer; }
+table.master tr.clickable:hover td { background: #f3f6f9; }
+table.master tr.edit-row > td { background: #f7f9fb; border-left: 3px solid var(--bs-primary, #0d6efd); padding: 16px; }
