@@ -445,3 +445,16 @@ table.master tr.edit-row > td { background: #f7f9fb; border-left: 3px solid var(
 .modal-head h2 { font-size: 18px; margin: 0; }
 .modal-body-includis { padding: 20px; }
 table.master tr.edit-row > td { padding: 0; border: 0; background: none; }
+
+/* Leitstand: alle Maschinen auf einen Blick (auch für Hallen-Bildschirme: leitstand?ansicht=kompakt) */
+.hmi-compact { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.hmi-compact .cmp { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 6px; text-decoration: none; color: #fff; background: #8a8a8a; min-height: 104px; }
+.hmi-compact .cmp.run { background: var(--run); }
+.hmi-compact .cmp.stop.is-alarm { background: var(--danger); }
+.hmi-compact .cmp.stop.is-warning { background: #c79a00; color: #1d1600; }
+.hmi-compact .cmp.run.is-warning { box-shadow: inset 0 0 0 4px #f0c000; }
+.hmi-compact .cmp.run.is-alarm { box-shadow: inset 0 0 0 4px var(--danger); }
+.hmi-compact .no { font-size: 24px; font-weight: 700; line-height: 1.1; }
+.hmi-compact .st { font-size: 13px; font-weight: 600; }
+.hmi-compact .ord { font-size: 12px; opacity: .9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hmi-compact .oee { font-size: 20px; font-weight: 600; margin-top: auto; }

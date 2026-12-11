@@ -52,13 +52,13 @@ public sealed class ProductionCalendar
 
             foreach (var shift in Model.Shifts)
             {
-                if (IsOff(day, shift.Name))
+                if (IsOff(day, shift.Name) || shift.On(day.DayOfWeek) is not { } times)
                 {
                     continue;
                 }
 
-                var startLocal = LocalStart(day, shift.Start);
-                var endLocal = startLocal + shift.Length;
+                var startLocal = LocalStart(day, times.Start);
+                var endLocal = startLocal + ShiftDefinition.LengthOf(times.Start, times.End);
                 var shiftInterval = new TimeInterval(ToOffset(startLocal), ToOffset(endLocal));
                 var clipped = shiftInterval.Intersect(period);
                 if (clipped is not { } visible)

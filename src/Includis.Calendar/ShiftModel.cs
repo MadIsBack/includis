@@ -11,7 +11,19 @@ public sealed record ShiftDefinition(string Name, TimeOnly Start, TimeOnly End)
 {
     public IReadOnlyList<BreakDefinition> Breaks { get; init; } = [];
 
-    public TimeSpan Length => End > Start ? End - Start : TimeSpan.FromDays(1) - (Start - End);
+    /// <summary>
+    /// Wochentage (des Produktionstags), an denen die Schicht läuft, mit den Zeiten an diesem Tag.
+    /// <c>null</c> = an allen Arbeitstagen mit <see cref="Start"/> und <see cref="End"/>.
+    /// </summary>
+    public IReadOnlyDictionary<DayOfWeek, (TimeOnly Start, TimeOnly End)>? Days { get; init; }
+
+    public TimeSpan Length => LengthOf(Start, End);
+
+    /// <summary>Zeiten der Schicht an einem Wochentag; <c>null</c>, wenn sie an diesem Tag nicht läuft.</summary>
+    public (TimeOnly Start, TimeOnly End)? On(DayOfWeek day) =>
+        Days is null ? (Start, End) : Days.TryGetValue(day, out var t) ? t : null;
+
+    public static TimeSpan LengthOf(TimeOnly start, TimeOnly end) => end > start ? end - start : TimeSpan.FromDays(1) - (start - end);
 }
 
 /// <summary>

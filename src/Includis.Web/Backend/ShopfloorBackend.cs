@@ -121,6 +121,8 @@ public sealed class ShopfloorBackend(
                 : (now.AddHours(-8), now),
             RuntimeWindow.Today => (At(today), At(today.AddDays(1))),
             RuntimeWindow.Yesterday => (At(today.AddDays(-1)), At(today)),
+            RuntimeWindow.Week => (At(today.AddDays(-6)), At(today.AddDays(1))),
+            RuntimeWindow.Month => (At(today.AddDays(-29)), At(today.AddDays(1))),
             _ => (now.AddHours(-24), now),
         };
 

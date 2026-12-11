@@ -44,7 +44,7 @@
             <div class="rt-axis">
                 @foreach (var t in Ticks())
                 {
-                    <span style="left: @X(t)%">@Local(t)</span>
+                    <span style="left: @X(t)%">@TickLabel(t)</span>
                 }
             </div>
             @foreach (var row in rows)
@@ -78,6 +78,37 @@
         @if (rows.Count == 0)
         {
             <div class="empty"><strong>Keine Arbeitsplätze</strong>in dieser Auswahl.</div>
+        }
+
+        @{
+            var visible = rows.SelectMany(r => r.Stops.Where(s => !s.IsShortStop).Select(s => new Pick(r, s))).OrderByDescending(p => p.Stop.Start).ToList();
+        }
+        <h3 class="h6 mt-4">Stillstände im Zeitraum (@visible.Count, zusammen @Fmt.Minutes(visible.Aggregate(TimeSpan.Zero, (a, p) => a + p.Stop.Duration)))</h3>
+        <div class="table-wrap" style="max-height: 420px; overflow: auto">
+            <table class="table table-sm align-middle mb-0">
+                <thead style="position: sticky; top: 0; background: #fff"><tr><th></th><th>Arbeitsplatz</th><th>Beginn</th><th>Ende</th><th class="num">Dauer</th><th>Grund</th></tr></thead>
+                <tbody>
+                    @foreach (var p in visible.Take(1000))
+                    {
+                        var key = Key(p.Row.MachineId, p.Stop);
+                        <tr class="@(selected.ContainsKey(key) ? "table-active" : string.Empty)" style="cursor: pointer" @onclick="() => Toggle(p.Row, p.Stop)">
+                            <td><input class="form-check-input" type="checkbox" checked="@selected.ContainsKey(key)" aria-label="auswählen" /></td>
+                            <td><strong>@p.Row.Number</strong></td>
+                            <td>@StopTime(p.Stop.Start)</td>
+                            <td>@StopTime(p.Stop.End)</td>
+                            <td class="num">@Fmt.Minutes(p.Stop.Duration)</td>
+                            <td>
+                                @if (p.Stop.Unbooked) { <span class="state alarm">ohne Grund</span> }
+                                else { @p.Stop.ReasonName @if (p.Stop.Planned) { <span class="tag ms-1">geplant</span> } }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (visible.Count > 1000)
+        {
+            <div class="caption mt-1">Die neuesten 1000 von @visible.Count Stillständen; für mehr den Zeitraum verkleinern.</div>
         }
     </section>
 
@@ -129,7 +160,7 @@
     private sealed record Pick(RuntimeRow Row, StopDto Stop);
 
     private static readonly (RuntimeWindow Key, string Label)[] Windows =
-        [(RuntimeWindow.Shift, "Schicht"), (RuntimeWindow.Today, "Heute"), (RuntimeWindow.Last24Hours, "24 Stunden"), (RuntimeWindow.Yesterday, "Gestern")];
+        [(RuntimeWindow.Shift, "Schicht"), (RuntimeWindow.Today, "Heute"), (RuntimeWindow.Last24Hours, "24 Stunden"), (RuntimeWindow.Yesterday, "Gestern"), (RuntimeWindow.Week, "Woche"), (RuntimeWindow.Month, "Monat")];
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
@@ -264,6 +295,24 @@
             yield break;
         }
 
+        if ((to - from).TotalDays > 2)
+        {
+            // Woche und Monat: Tagesmarken um Mitternacht (Ortszeit), im Monat jeden dritten Tag.
+            var step = (to - from).TotalDays > 14 ? 3 : 1;
+            var day = TimeZoneInfo.ConvertTime(from, tz).Date.AddDays(1);
+            for (var i = 0; ; i += step)
+            {
+                var localDay = day.AddDays(i);
+                var mark = new DateTimeOffset(localDay, tz.GetUtcOffset(localDay));
+                if (mark > to)
+                {
+                    yield break;
+                }
+
+                yield return mark;
+            }
+        }
+
         var hours = (to - from).TotalHours <= 9 ? 1 : 2;
         var local = TimeZoneInfo.ConvertTime(from, tz);
         var t = from.AddMinutes(-local.Minute).AddSeconds(-local.Second);
@@ -278,11 +327,15 @@
         }
     }
 
-    private string Local(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, tz).ToString("HH:mm");
+    private string Local(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, tz).ToString((to - from).TotalDays > 2 ? "dd.MM. HH:mm" : "HH:mm");
+
+    private string StopTime(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, tz).ToString("dd.MM. HH:mm");
+
+    private string TickLabel(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, tz).ToString((to - from).TotalDays > 2 ? "ddd dd.MM." : "HH:mm", System.Globalization.CultureInfo.GetCultureInfo("de-DE"));
 
     private string X(DateTimeOffset t) => to <= from ? "0" :
         Math.Clamp((t - from).TotalSeconds / (to - from).TotalSeconds * 100, 0, 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
     private string W(DateTimeOffset start, DateTimeOffset end) => to <= from ? "0" :
-        Math.Max(0.25, ((end < to ? end : to) - (start > from ? start : from)).TotalSeconds / (to - from).TotalSeconds * 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        Math.Max((to - from).TotalDays > 2 ? 0.02 : 0.25, ((end < to ? end : to) - (start > from ? start : from)).TotalSeconds / (to - from).TotalSeconds * 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 }

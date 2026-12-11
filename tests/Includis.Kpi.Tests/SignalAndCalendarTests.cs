@@ -154,3 +154,35 @@ public class IntervalSetTests
         Assert.Equal(Hours(9, 12), result[1]);
     }
 }
+
+public class WeekdayShiftTests
+{
+    [Fact]
+    public void Freitag_nur_eine_Schicht_bis_18_Uhr_und_Wochenende_frei()
+    {
+        // Mo–Do Früh 06–14 und Spät 14–22; Freitag Früh 06–14 und Spät nur bis 18:00; Sa/So frei.
+        var workdays = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday };
+        var definition = new CalendarDefinition(Guid.NewGuid(), Guid.NewGuid(), "2-Schicht")
+        {
+            WorkingDays = [.. workdays, DayOfWeek.Friday],
+            Shifts =
+            [
+                new ShiftEntry("Früh", new TimeOnly(6, 0), new TimeOnly(14, 0)) { Breaks = [new BreakEntry(new TimeOnly(9, 0), 15)] },
+                new ShiftEntry("Spät", new TimeOnly(14, 0), new TimeOnly(22, 0))
+                {
+                    Days = [.. workdays.Select(d => new ShiftDayEntry(d)), new ShiftDayEntry(DayOfWeek.Friday, End: new TimeOnly(18, 0))],
+                },
+            ],
+        };
+        var calendar = definition.ToCalendar(TimeZoneInfo.Utc);
+        var monday = new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.Zero); // Montag
+        var week = new TimeInterval(monday, monday.AddDays(7));
+
+        var shifts = calendar.GetShifts(week);
+        Assert.Equal(10, shifts.Count); // 5 × Früh, 4 × Spät voll, 1 × Spät freitags
+        var fridayLate = shifts.Single(s => s.ProductionDay.DayOfWeek == DayOfWeek.Friday && s.ShiftName == "Spät");
+        Assert.Equal(TimeSpan.FromHours(4), fridayLate.Interval.Duration);
+        var planned = IntervalSet.TotalDuration(calendar.GetPlannedIntervals(week));
+        Assert.Equal(TimeSpan.FromHours(5 * 8 - 5 * 0.25 + 4 * 8 + 4), planned);
+    }
+}

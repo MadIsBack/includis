@@ -46,6 +46,12 @@ public enum RuntimeWindow
     Today,
     Last24Hours,
     Yesterday,
+
+    /// <summary>Die letzten 7 Produktionstage bis jetzt.</summary>
+    Week,
+
+    /// <summary>Die letzten 30 Produktionstage bis jetzt.</summary>
+    Month,
 }
 
 /// <summary>Stillstand im Zeitstrahl.</summary>
