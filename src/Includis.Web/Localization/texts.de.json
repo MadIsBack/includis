@@ -86,8 +86,16 @@
   "terminal.next": "Als Nächstes",
   "terminal.setupState": "Rüstzustand",
   "terminal.cavities": "Kavitäten",
-  "terminal.parallel": "Parallel dazu",
-  "terminal.addTool": "Werkzeug dazu",
   "terminal.apply": "Übernehmen",
-  "terminal.activeOrders": "Aktive Aufträge"
+  "terminal.activeOrders": "Aktive Aufträge",
+  "action.teardown": "Abrüsten",
+  "action.optimize": "Optimieren",
+  "action.optimizeEnd": "Optimieren beenden",
+  "action.sample": "Mustern",
+  "action.sampleEnd": "Mustern beenden",
+  "status.Teardown": "Abrüsten",
+  "terminal.setupReason": "Art des Rüstens",
+  "terminal.modeOptimization": "Optimieren läuft",
+  "terminal.modeSampling": "Mustern läuft",
+  "terminal.withoutOrder": "ohne Auftrag"
 }

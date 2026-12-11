@@ -17,10 +17,13 @@ public sealed record ImportResult(int Created, int Updated, IReadOnlyList<string
 /// <summary>Auftragsverwaltung und Buchungen am Werkstatt-Terminal.</summary>
 public sealed class OrderService(IncludisData data, TimeProvider time)
 {
-    private static readonly OrderStatus[] ActiveStates = [OrderStatus.Setup, OrderStatus.Production, OrderStatus.Interrupted];
+    private static readonly OrderStatus[] ActiveStates = [OrderStatus.Setup, OrderStatus.Production, OrderStatus.Interrupted, OrderStatus.Teardown];
 
     /// <summary>Rüstzustände der Maschinen (Werkzeuge, Kavitäten, parallele Aufträge).</summary>
     public SetupService Setups { get; } = new(data, time);
+
+    /// <summary>Betriebsarten Optimieren und Mustern.</summary>
+    public ModeService Modes { get; } = new(data, time);
 
     /// <summary>Wird nach dem Beenden eines Auftrags ausgelöst (z. B. für die ERP-Rückmeldung).</summary>
     public event Action<ProductionOrder>? Finished;
@@ -86,7 +89,7 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
     /// <summary>Alle aktiven Aufträge an einem Arbeitsplatz (parallel aus einem Rüstzustand, z. B. linkes und rechtes Teil).</summary>
     public IReadOnlyList<ProductionOrder> ActiveOrders(Guid machineId)
     {
-        var active = data.Orders.Where(o => o.Status == OrderStatus.Setup || o.Status == OrderStatus.Production || o.Status == OrderStatus.Interrupted)
+        var active = data.Orders.Where(o => o.Status == OrderStatus.Setup || o.Status == OrderStatus.Production || o.Status == OrderStatus.Interrupted || o.Status == OrderStatus.Teardown)
             .Where(o => ActiveStates.Contains(WorkplaceStatus(o.Id, machineId)))
             .ToList();
         var order = Setups.Current(machineId)?.Outputs.Select(o => o.OrderId).ToList() ?? [];
@@ -113,12 +116,44 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
     }
 
     /// <summary>
-    /// Statuswechsel am Terminal. Je Arbeitsplatz ist ein Rüstzustand aktiv; mehrere Aufträge laufen dort nur gemeinsam
-    /// (<paramref name="parallel"/>, z. B. ein Werkzeug mit linkem und rechtem Teil). An Handarbeitsplätzen kann ein
+    /// Statuswechsel am Terminal. Je Arbeitsplatz ist ein Rüstzustand aktiv; mehrere Aufträge laufen dort nur gemeinsam,
+    /// wenn die Planung sie in einen Fertigungsverbund gelegt hat (z. B. ein Werkzeug mit linkem und rechtem Teil). An Handarbeitsplätzen kann ein
     /// Auftrag auf mehreren Plätzen zugleich laufen; „Beenden“ meldet dann nur diesen Platz ab, der Auftrag endet mit
     /// dem letzten Platz.
     /// </summary>
-    public OrderEvent Transition(Guid orderId, OrderStatus target, Guid? userId, Guid? reasonId = null, Guid? machineId = null, bool parallel = false)
+    public OrderEvent Transition(Guid orderId, OrderStatus target, Guid? userId, Guid? reasonId = null, Guid? machineId = null)
+    {
+        var order = data.Orders.Get(orderId) ?? throw new IncludisException("Den Auftrag gibt es nicht.");
+        if (target is not (OrderStatus.Setup or OrderStatus.Production or OrderStatus.Interrupted) || string.IsNullOrWhiteSpace(order.RunGroup))
+        {
+            return TransitionOne(orderId, target, userId, reasonId, machineId);
+        }
+
+        // Fertigungsverbund: Rüsten, Starten und Unterbrechen gelten für alle Aufträge des Verbunds an dieser Maschine.
+        var workplaceId = machineId ?? order.MachineId;
+        var members = RunGroupOf(order).Where(o => o.Id != order.Id).ToList();
+        var ev = TransitionOne(orderId, target, userId, reasonId, machineId);
+        foreach (var other in members)
+        {
+            var current = WorkplaceStatus(other.Id, workplaceId);
+            if (current != target && OrderTransitions.IsAllowed(current == OrderStatus.Finished ? OrderStatus.Created : current, target))
+            {
+                TransitionOne(other.Id, target, userId, reasonId, workplaceId);
+            }
+        }
+
+        return ev;
+    }
+
+    /// <summary>Offene Aufträge desselben Fertigungsverbunds an derselben Maschine (inklusive des Auftrags selbst).</summary>
+    public IReadOnlyList<ProductionOrder> RunGroupOf(ProductionOrder order) =>
+        string.IsNullOrWhiteSpace(order.RunGroup)
+            ? [order]
+            : [.. data.Orders.Where(o => o.PlantId == order.PlantId && o.MachineId == order.MachineId && o.RunGroup == order.RunGroup)
+                .Where(o => o.Status != OrderStatus.Finished || o.Id == order.Id)
+                .OrderBy(o => o.Number)];
+
+    private OrderEvent TransitionOne(Guid orderId, OrderStatus target, Guid? userId, Guid? reasonId, Guid? machineId)
     {
         var order = data.Orders.Get(orderId) ?? throw new IncludisException("Den Auftrag gibt es nicht.");
         if (order.Status == OrderStatus.Finished)
@@ -146,27 +181,44 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
 
         if (target is OrderStatus.Setup or OrderStatus.Production)
         {
+            var group = RunGroupOf(order);
             var others = ActiveOrders(workplaceId).Where(o => o.Id != order.Id).ToList();
-            var running = Setups.Current(workplaceId)?.Outputs.Any(o => o.OrderId == order.Id) == true;
-            if (others.Count > 0 && !parallel && !running)
+            var foreign = others.FirstOrDefault(o => group.All(g => g.Id != o.Id));
+            if (foreign is not null)
             {
-                throw new IncludisException($"Am Arbeitsplatz {workplace.Number} ist bereits Auftrag {others[0].Number} aktiv.");
+                throw new IncludisException($"Am Arbeitsplatz {workplace.Number} ist bereits Auftrag {foreign.Number} aktiv.");
             }
 
             if (workplace.Kind == WorkplaceKind.Machine)
             {
-                Setups.AddOrder(workplaceId, order, parallel && others.Count > 0, userId, others);
+                // Der Rüstzustand umfasst den ganzen Verbund, sobald der erste Auftrag gerüstet wird.
+                Setups.Mount(workplaceId, group.Count > 1 ? group : [order], userId);
             }
         }
 
-        if (reasonId is { } r && data.DowntimeReasons.Get(r) is null)
+        if (reasonId is { } r)
         {
-            throw new IncludisException("Den Unterbrechungsgrund gibt es nicht.");
+            var reason = data.DowntimeReasons.Get(r) ?? throw new IncludisException("Den Grund gibt es nicht.");
+            var expected = target switch
+            {
+                OrderStatus.Setup => MachinePhase.Setup,
+                OrderStatus.Teardown => MachinePhase.Teardown,
+                _ => (MachinePhase?)null,
+            };
+            if (target is OrderStatus.Setup or OrderStatus.Teardown && reason.EffectivePhase != expected)
+            {
+                throw new IncludisException($"„{reason.Name}“ ist kein Grund für {(target == OrderStatus.Setup ? "Rüsten" : "Abrüsten")}.");
+            }
         }
 
         var ev = new OrderEvent(Guid.NewGuid(), order.Id, workplaceId, time.GetUtcNow(), target, userId,
-            target == OrderStatus.Interrupted ? reasonId : null);
+            target is OrderStatus.Interrupted or OrderStatus.Setup or OrderStatus.Teardown ? reasonId : null);
         data.OrderEvents.Save(ev);
+        if (target != OrderStatus.Production && Modes.Current(workplaceId) is { Kind: MachineModeKind.Optimization } opt && opt.OrderId == order.Id)
+        {
+            Modes.End(workplaceId, userId); // Optimieren endet mit der Fertigung
+        }
+
         if (target == OrderStatus.Finished && workplace.Kind == WorkplaceKind.Machine)
         {
             Setups.RemoveOrder(workplaceId, order.Id, userId);
@@ -176,6 +228,7 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
         var overall = states.Contains(OrderStatus.Production) ? OrderStatus.Production
             : states.Contains(OrderStatus.Setup) ? OrderStatus.Setup
             : states.Contains(OrderStatus.Interrupted) ? OrderStatus.Interrupted
+            : states.Contains(OrderStatus.Teardown) ? OrderStatus.Teardown
             : OrderStatus.Finished;
         var updated = order with { Status = overall };
         data.Orders.Save(updated);
@@ -229,6 +282,59 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
     {
         var order = data.Orders.Get(orderId) ?? throw new IncludisException("Den Auftrag gibt es nicht.");
         data.Orders.Save(order with { TransferredSetupParts = quantity });
+    }
+
+    /// <summary>
+    /// Zeiträume, in denen Stillstände automatisch gebucht sind: begründete Unterbrechungen, Rüsten und Abrüsten mit dem
+    /// gewählten Grund (sonst dem Standardgrund), Optimieren und Mustern. Spätere Einträge gehen vor (Betriebsarten vor
+    /// dem Auftragsstatus).
+    /// </summary>
+    public IReadOnlyList<PhaseBooking> PhaseBookings(Guid machineId, TimeInterval period)
+    {
+        var result = new List<PhaseBooking>();
+        var setup = Modes.DefaultReason(MachinePhase.Setup)?.Id;
+        var teardown = Modes.DefaultReason(MachinePhase.Teardown)?.Id;
+        foreach (var s in SegmentsOnMachine(machineId, period))
+        {
+            var (reason, phase) = s.Status switch
+            {
+                OrderStatus.Interrupted => (s.ReasonId, (MachinePhase?)null),
+                OrderStatus.Setup => (s.ReasonId ?? setup, MachinePhase.Setup),
+                OrderStatus.Teardown => (s.ReasonId ?? teardown, MachinePhase.Teardown),
+                _ => (null, null),
+            };
+            if (reason is { } id)
+            {
+                result.Add(new PhaseBooking(s.Interval, id, phase));
+            }
+        }
+
+        foreach (var m in Modes.Overlapping(machineId, period))
+        {
+            if (Modes.Clip(m, period) is { } clipped && (m.ReasonId ?? Modes.DefaultReason(m.Phase)?.Id) is { } id)
+            {
+                result.Add(new PhaseBooking(clipped, id, m.Phase));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Buchungen übereinanderlegen: jede spätere schneidet die früheren dort aus, wo sie sich überlappen.</summary>
+    public static IReadOnlyList<(TimeInterval Interval, Guid ReasonId)> Layer(IEnumerable<(TimeInterval Interval, Guid ReasonId)> lower, IReadOnlyList<PhaseBooking> upper)
+    {
+        var layers = lower.Select(l => (l.Interval, l.ReasonId)).Concat(upper.Select(u => (u.Interval, u.ReasonId))).ToList();
+        var result = new List<(TimeInterval, Guid)>();
+        for (var i = 0; i < layers.Count; i++)
+        {
+            var above = layers.Skip(i + 1).Select(l => l.Interval).ToList();
+            foreach (var piece in IntervalSet.Subtract([layers[i].Interval], above))
+            {
+                result.Add((piece, layers[i].ReasonId));
+            }
+        }
+
+        return result;
     }
 
     /// <summary>Statusabschnitte eines Auftrags je Arbeitsplatz; der letzte offene Abschnitt endet „jetzt“.</summary>
@@ -313,7 +419,7 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
 
     /// <summary>
     /// Importiert Aufträge aus CSV (ERP-Export). Erste Zeile: Spaltennamen. Pflicht: Auftrag, Artikel, Maschine,
-    /// Sollmenge. Optional: Solltakt (Sekunden je Takt), Arbeitsgang, Multiplikator, Werkzeug, Termin; fehlende
+    /// Sollmenge. Optional: Solltakt (Sekunden je Takt), Arbeitsgang, Multiplikator, Werkzeug, Termin, Verbund (Fertigungsverbund); fehlende
     /// Werte kommen aus den Fertigungsdaten.
     /// Trennzeichen Semikolon oder Komma; Zahlen mit Komma oder Punkt.
     /// </summary>
@@ -338,6 +444,7 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
         var cMultiplier = Col("multiplikator", "kavitaet", "kavität", "multiplier");
         var cTool = Col("werkzeug", "tool");
         var cDue = Col("termin", "liefertermin", "due");
+        var cGroup = Col("verbund", "fertigungsverbund", "rungroup");
 
         var errors = new List<string>();
         if (cOrder < 0 || cArticle < 0 || cMachine < 0 || cQuantity < 0)
@@ -381,6 +488,8 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
                     Operation = operation,
                     DueDate = due,
                     Source = OrderSource.Erp,
+                    RunGroup = cGroup >= 0 && Cell(cGroup).Length > 0 ? Cell(cGroup) : null,
+                    ExtraToolIds = existing?.ExtraToolIds ?? [],
                 };
                 Create(order, specs);
                 if (existing is null)

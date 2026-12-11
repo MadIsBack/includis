@@ -254,7 +254,7 @@ public sealed class ReasonService(IncludisData data, GroupService groups)
 {
     public IReadOnlyList<DowntimeReason> DowntimeReasonsFor(Guid machineId) =>
         [.. data.DowntimeReasons.All()
-            .Where(r => !r.IsUnbookedDefault && !r.IsSetup && groups.InScope(machineId, r.MachineIds, r.GroupIds))
+            .Where(r => !r.IsUnbookedDefault && r.EffectivePhase is null && groups.InScope(machineId, r.MachineIds, r.GroupIds))
             .OrderBy(r => r.Category).ThenBy(r => r.Name)];
 
     public IReadOnlyList<ScrapReason> ScrapReasonsFor(Guid machineId) =>

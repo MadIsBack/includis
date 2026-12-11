@@ -17,12 +17,15 @@ public sealed record SignalBatch(string Machine, List<SignalDto> Signals);
 
 public sealed record QuantityRequest(string Machine, long Quantity, string? Rfid = null, string? PersonnelNumber = null);
 
-public sealed record TransitionRequest(OrderStatus Status, string? Rfid, Guid? ReasonId, string? PersonnelNumber = null, string? Machine = null, bool Parallel = false);
+public sealed record TransitionRequest(OrderStatus Status, string? Rfid, Guid? ReasonId, string? PersonnelNumber = null, string? Machine = null);
 
 /// <summary>Rüstzustand setzen: montierte Werkzeuge (Nummern) und je Auftrag/Werkzeug die laufenden Kavitäten.</summary>
 public sealed record SetupRequest(IReadOnlyList<string> Tools, IReadOnlyList<SetupOutputRequest> Outputs, string? Rfid = null, string? PersonnelNumber = null);
 
 public sealed record SetupOutputRequest(string Order, string? Tool, int Cavities);
+
+/// <summary>Betriebsart starten: Optimieren (Auftrag Pflicht) oder Mustern (Auftrag optional).</summary>
+public sealed record ModeRequest(MachineModeKind Kind, string? Order = null, Guid? ReasonId = null, int? Cavities = null, string? Note = null, string? Rfid = null, string? PersonnelNumber = null);
 
 public sealed record AssignStopRequest(DateTimeOffset Start, DateTimeOffset End, Guid ReasonId, string? Rfid, string? PersonnelNumber = null);
 
@@ -124,13 +127,43 @@ public static class ApiEndpoints
                 _ => Activities.OrderFinish,
             };
             return Allowed(http, a, user, activity, order.PlantId)
-                ? Results.Ok(s.Transition(id, req.Status, user?.Id, req.ReasonId, req.Machine is { } mn ? d.MachineByNumber(mn)?.Id : null, req.Parallel))
+                ? Results.Ok(s.Transition(id, req.Status, user?.Id, req.ReasonId, req.Machine is { } mn ? d.MachineByNumber(mn)?.Id : null))
                 : Results.Forbid();
         });
         api.MapGet("/machines/{number}/setup", (string number, IncludisData d, OrderService s) =>
             d.MachineByNumber(number) is { } m ? Results.Ok(s.Setups.Current(m.Id)) : Results.NotFound());
         api.MapGet("/machines/{number}/setups", (string number, DateTimeOffset from, DateTimeOffset to, IncludisData d, OrderService s) =>
             d.MachineByNumber(number) is { } m ? Results.Ok(s.Setups.Overlapping(m.Id, new TimeInterval(from, to))) : Results.NotFound());
+        api.MapGet("/machines/{number}/mode", (string number, IncludisData d, OrderService s) =>
+            d.MachineByNumber(number) is { } m ? Results.Ok(s.Modes.Current(m.Id)) : Results.NotFound());
+        api.MapPost("/machines/{number}/mode", (string number, ModeRequest req, HttpContext http, IncludisData d, OrderService s, AccessService a) =>
+        {
+            if (d.MachineByNumber(number) is not { } m)
+            {
+                return Results.NotFound();
+            }
+
+            var user = Actor(http, a, req.Rfid, req.PersonnelNumber);
+            if (!Allowed(http, a, user, Activities.OrderSetup, m.PlantId))
+            {
+                return Results.Forbid();
+            }
+
+            var orderId = req.Order is { } no
+                ? d.Orders.All().FirstOrDefault(o => o.Number == no && o.PlantId == m.PlantId)?.Id ?? throw new IncludisException($"Auftrag {no} gibt es nicht.")
+                : req.Kind == MachineModeKind.Optimization ? s.ActiveOrder(m.Id)?.Id : null;
+            return Results.Ok(s.Modes.Start(m.Id, req.Kind, orderId, req.ReasonId, user?.Id, req.Cavities, req.Note));
+        });
+        api.MapDelete("/machines/{number}/mode", (string number, HttpContext http, IncludisData d, OrderService s, AccessService a) =>
+        {
+            if (d.MachineByNumber(number) is not { } m)
+            {
+                return Results.NotFound();
+            }
+
+            var user = Actor(http, a, null, null);
+            return Allowed(http, a, user, Activities.OrderSetup, m.PlantId) ? Results.Ok(s.Modes.End(m.Id, user?.Id)) : Results.Forbid();
+        });
         api.MapPut("/machines/{number}/setup", (string number, SetupRequest req, HttpContext http, IncludisData d, OrderService s, AccessService a) =>
         {
             if (d.MachineByNumber(number) is not { } m)

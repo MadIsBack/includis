@@ -64,8 +64,16 @@
   "terminal.book": "Boka",
   "terminal.setupState": "Riggning",
   "terminal.cavities": "Kaviteter",
-  "terminal.parallel": "Parallellt",
-  "terminal.addTool": "Lägg till verktyg",
   "terminal.apply": "Verkställ",
-  "terminal.activeOrders": "Aktiva order"
+  "terminal.activeOrders": "Aktiva order",
+  "action.teardown": "Rigga ner",
+  "action.optimize": "Optimera",
+  "action.optimizeEnd": "Avsluta optimering",
+  "action.sample": "Provtillverkning",
+  "action.sampleEnd": "Avsluta provtillverkning",
+  "status.Teardown": "Nedriggning",
+  "terminal.setupReason": "Typ av omställning",
+  "terminal.modeOptimization": "Optimering pågår",
+  "terminal.modeSampling": "Provtillverkning pågår",
+  "terminal.withoutOrder": "utan order"
 }

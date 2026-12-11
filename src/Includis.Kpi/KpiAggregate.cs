@@ -48,6 +48,12 @@ public static class KpiAggregate
             quality,
             effective * performance * quality,
             Ratio(plan - shortage, plan),
-            produced > 0 ? (double)scrap / produced : null);
+            produced > 0 ? (double)scrap / produced : null)
+        {
+            OptimizationTime = Sum(r => r.OptimizationTime),
+            OptimizationParts = Count(r => r.OptimizationParts),
+            SamplingTime = Sum(r => r.SamplingTime),
+            SamplingParts = Count(r => r.SamplingParts),
+        };
     }
 }

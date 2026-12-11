@@ -8,6 +8,9 @@ public enum OrderStatus
     Production,
     Interrupted,
     Finished,
+
+    /// <summary>Abrüsten nach dem Produzieren; mit „Beenden“ ist der Auftrag von der Maschine.</summary>
+    Teardown,
 }
 
 /// <summary>Herkunft eines Auftrags.</summary>
@@ -50,6 +53,18 @@ public sealed record ProductionOrder(
 
     /// <summary>Geplante Rüstzeit in Minuten für die Plantafel.</summary>
     public int PlannedSetupMinutes { get; init; }
+
+    /// <summary>
+    /// Fertigungsverbund aus der Planung: Aufträge mit gleichem Verbund an derselben Maschine laufen zusammen aus einem
+    /// Rüstzustand (z. B. linkes und rechtes Teil aus einem Werkzeug). Rüsten, Starten und Unterbrechen gelten für alle.
+    /// </summary>
+    public string? RunGroup { get; init; }
+
+    /// <summary>Weitere Werkzeuge, die zusammen mit <see cref="ToolId"/> für diesen Auftrag laufen (ein Artikel aus mehreren Werkzeugen).</summary>
+    public IReadOnlyList<Guid> ExtraToolIds { get; init; } = [];
+
+    /// <summary>Alle Werkzeuge des Auftrags.</summary>
+    public IReadOnlyList<Guid> AllToolIds => ToolId is { } t ? [t, .. ExtraToolIds.Where(x => x != t)] : ExtraToolIds;
 
     /// <summary>Materialien des Auftrags (aus der Vorlage des Artikels oder dem ERP).</summary>
     public IReadOnlyList<MaterialLine> Materials { get; init; } = [];
@@ -128,6 +143,40 @@ public static class OrderTransitions
         (OrderStatus.Setup, OrderStatus.Finished) => true,
         (OrderStatus.Production, OrderStatus.Finished) => true,
         (OrderStatus.Interrupted, OrderStatus.Finished) => true,
+        (OrderStatus.Setup, OrderStatus.Teardown) => true,
+        (OrderStatus.Production, OrderStatus.Teardown) => true,
+        (OrderStatus.Interrupted, OrderStatus.Teardown) => true,
+        (OrderStatus.Teardown, OrderStatus.Finished) => true,
         _ => false,
     };
+}
+
+/// <summary>Betriebsart über dem Auftragsstatus: Optimieren (während der Fertigung) oder Mustern (mit oder ohne Auftrag).</summary>
+public enum MachineModeKind
+{
+    Optimization,
+    Sampling,
+}
+
+/// <summary>
+/// Zeitraum einer Betriebsart an einer Maschine. Stillstände darin werden automatisch mit dem Grund der Betriebsart
+/// gebucht; Teile und Zeiten werden getrennt ausgewertet.
+/// </summary>
+public sealed record MachineMode(Guid Id, Guid MachineId, MachineModeKind Kind, DateTimeOffset From) : IEntity
+{
+    public DateTimeOffset? To { get; init; }
+
+    /// <summary>Auftrag (beim Optimieren der laufende Auftrag, beim Mustern optional).</summary>
+    public Guid? OrderId { get; init; }
+
+    public Guid? ReasonId { get; init; }
+
+    /// <summary>Teile je Hub beim Mustern ohne Rüstzustand; sonst aus dem Rüstzustand.</summary>
+    public int? Cavities { get; init; }
+
+    public Guid? UserId { get; init; }
+
+    public string? Note { get; init; }
+
+    public MachinePhase Phase => Kind == MachineModeKind.Optimization ? MachinePhase.Optimization : MachinePhase.Sampling;
 }

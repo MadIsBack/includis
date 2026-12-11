@@ -57,6 +57,8 @@ public static class ChildTables
             { References = new Dictionary<string, Type> { [nameof(MaterialLine.MaterialId)] = typeof(Material) } },
         new(typeof(ProductionOrder), nameof(ProductionOrder.Materials), "OrderMaterial", "OrderId", typeof(MaterialLine))
             { References = new Dictionary<string, Type> { [nameof(MaterialLine.MaterialId)] = typeof(Material) } },
+        new(typeof(ProductionOrder), nameof(ProductionOrder.ExtraToolIds), "OrderTool", "OrderId", typeof(Guid))
+            { ValueColumn = "ToolId", References = new Dictionary<string, Type> { ["ToolId"] = typeof(Tool) } },
         new(typeof(MachineSetup), nameof(MachineSetup.ToolIds), "SetupTool", "SetupId", typeof(Guid))
             { ValueColumn = "ToolId", References = new Dictionary<string, Type> { ["ToolId"] = typeof(Tool) } },
         new(typeof(MachineSetup), nameof(MachineSetup.Outputs), "SetupOutput", "SetupId", typeof(SetupOutput))

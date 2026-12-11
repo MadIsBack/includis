@@ -34,19 +34,8 @@ public sealed class DowntimeService(IncludisData data, OrderService orders, Time
             .Select(a => (Interval: new TimeInterval(a.Start, a.End), a.ReasonId))
             .ToList();
 
-        // Rüsten und begründete Unterbrechungen am Terminal gelten als gebucht.
-        var setupReason = data.DowntimeReasons.All().FirstOrDefault(r => r.IsSetup);
-        foreach (var segment in orders.SegmentsOnMachine(machineId, period))
-        {
-            if (segment.Status == Core.Domain.OrderStatus.Interrupted && segment.ReasonId is { } reasonId)
-            {
-                assignments.Add((segment.Interval, reasonId));
-            }
-            else if (segment.Status == Core.Domain.OrderStatus.Setup && setupReason is not null)
-            {
-                assignments.Add((segment.Interval, setupReason.Id));
-            }
-        }
+        // Rüsten, Abrüsten, Optimieren, Mustern und begründete Unterbrechungen gelten als gebucht und gehen vor.
+        assignments = [.. OrderService.Layer(assignments, orders.PhaseBookings(machineId, period))];
 
         var defaultReason = data.Settings.UnbookedDowntimeMode == UnbookedDowntimeMode.StandardReason
             ? data.DowntimeReasons.All().FirstOrDefault(r => r.IsUnbookedDefault)

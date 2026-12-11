@@ -83,6 +83,9 @@ public static class IncludisDatabase
                 case MachineSetup su:
                     signals.Relink(su.MachineId, su.ValidTo ?? su.ValidFrom);
                     break;
+                case MachineMode mo:
+                    signals.Relink(mo.MachineId, mo.To ?? mo.From);
+                    break;
             }
         };
         return data;

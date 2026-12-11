@@ -179,7 +179,7 @@
         <div class="table-wrap">
             <table class="table">
                 <thead>
-                    <tr><th>@SplitName</th><th class="num">Plankapazität</th><th class="num">Laufzeit</th><th class="num">Gepl. Stillstand</th><th class="num">Ungebucht</th><th class="num">Produziert</th><th class="num">Gut</th><th class="num">Masch.-Verf.</th><th class="num">Eff. Verf.</th><th class="num">Leistung</th><th class="num">Qualität</th><th class="num">OEE</th></tr>
+                    <tr><th>@SplitName</th><th class="num">Plankapazität</th><th class="num">Laufzeit</th><th class="num">Gepl. Stillstand</th><th class="num">Ungebucht</th><th class="num">Produziert</th><th class="num">Gut</th><th class="num" title="Stunden / davon produzierte Teile">Optimieren</th><th class="num" title="Stunden / Musterteile">Mustern</th><th class="num">Masch.-Verf.</th><th class="num">Eff. Verf.</th><th class="num">Leistung</th><th class="num">Qualität</th><th class="num">OEE</th></tr>
                 </thead>
                 <tbody>
                     @foreach (var r in rows)
@@ -193,6 +193,8 @@
                             <td class="num">@Fmt.Dec(x.UnbookedDowntime.TotalHours, "N1")</td>
                             <td class="num">@Fmt.Number(x.Produced)</td>
                             <td class="num">@Fmt.Number(x.Good)</td>
+                            <td class="num">@(x.OptimizationTime > TimeSpan.Zero ? $"{Fmt.Dec(x.OptimizationTime.TotalHours, "N1")} h / {Fmt.Number(x.OptimizationParts)}" : "–")</td>
+                            <td class="num">@(x.SamplingTime > TimeSpan.Zero ? $"{Fmt.Dec(x.SamplingTime.TotalHours, "N1")} h / {Fmt.Number(x.SamplingParts)}" : "–")</td>
                             <td class="num">@Fmt.Percent(x.MachineAvailability)</td>
                             <td class="num">@Fmt.Percent(x.EffectiveAvailability)</td>
                             <td class="num">@Fmt.Percent(x.Performance)</td>

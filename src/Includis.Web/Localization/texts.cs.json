@@ -64,8 +64,16 @@
   "terminal.book": "Zaúčtovat",
   "terminal.setupState": "Stav seřízení",
   "terminal.cavities": "Kavity",
-  "terminal.parallel": "Souběžně",
-  "terminal.addTool": "Přidat nástroj",
   "terminal.apply": "Použít",
-  "terminal.activeOrders": "Aktivní zakázky"
+  "terminal.activeOrders": "Aktivní zakázky",
+  "action.teardown": "Odstrojit",
+  "action.optimize": "Optimalizovat",
+  "action.optimizeEnd": "Ukončit optimalizaci",
+  "action.sample": "Vzorkování",
+  "action.sampleEnd": "Ukončit vzorkování",
+  "status.Teardown": "Odstrojení",
+  "terminal.setupReason": "Druh seřízení",
+  "terminal.modeOptimization": "Probíhá optimalizace",
+  "terminal.modeSampling": "Probíhá vzorkování",
+  "terminal.withoutOrder": "bez zakázky"
 }

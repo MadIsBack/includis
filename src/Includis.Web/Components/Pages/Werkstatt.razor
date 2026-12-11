@@ -287,6 +287,13 @@
                             break;
 
                         default:
+                            @if (mode is { } md)
+                            {
+                                <div class="d-flex align-items-center gap-3 mb-3 p-2" style="border: 2px solid var(--bs-info, #0dcaf0); border-radius: 8px; font-size: 17px">
+                                    <strong class="flex-grow-1">@T(md.Kind == MachineModeKind.Optimization ? "terminal.modeOptimization" : "terminal.modeSampling") · @T("terminal.since") @Fmt.Local(md.From)@(md.OrderId is { } mo ? $" · {Data.Orders.Get(mo)?.Number}" : string.Empty)</strong>
+                                    @if (CanActivity(Activities.OrderSetup)) { <button class="tbtn small primary" @onclick="EndMode">@T(md.Kind == MachineModeKind.Optimization ? "action.optimizeEnd" : "action.sampleEnd")</button> }
+                                </div>
+                            }
                             @if (active is { } ao)
                             {
                                 var ok = orderKpi;
@@ -319,24 +326,32 @@
                                     <div class="fact"><span class="k">@T("terminal.targetCycle")</span><span class="v">@Fmt.Dec(ao.TargetCycle.TotalSeconds, "0.#") <small class="caption">s</small></span></div>
                                 </div>
 
-                                @if (choosingInterrupt)
+                                @if (pickReason is { } pick)
                                 {
-                                    <div class="caption mb-2">@T("terminal.reason")</div>
-                                    <ReasonGrid Reasons="Reasons.DowntimeReasonsFor(MachineId)" OnPick="r => Go(ao, OrderStatus.Interrupted, r)" />
-                                    <button class="tbtn small mt-3" @onclick="() => choosingInterrupt = false">@T("terminal.cancel")</button>
+                                    <div class="caption mb-2">@T(pick.Target == OrderStatus.Interrupted ? "terminal.reason" : "terminal.setupReason")</div>
+                                    <ReasonGrid Reasons="PickReasons(pick.Target)" OnPick="r => Go(pick.Order, pick.Target, r)" />
+                                    <button class="tbtn small mt-3" @onclick="() => pickReason = null">@T("terminal.cancel")</button>
                                 }
                                 else
                                 {
                                     <div class="tbtn-row">
-                                        @if (Can(ao, OrderStatus.Setup)) { <button class="tbtn" @onclick="() => Go(ao, OrderStatus.Setup, null)"><Icon Name="setup" /> @T("action.setup")</button> }
+                                        @if (Can(ao, OrderStatus.Setup)) { <button class="tbtn" @onclick="() => Begin(ao, OrderStatus.Setup)"><Icon Name="setup" /> @T("action.setup")</button> }
                                         @if (Can(ao, OrderStatus.Production)) { <button class="tbtn primary" @onclick="() => Go(ao, OrderStatus.Production, null)"><Icon Name="play" /> @T("action.start")</button> }
-                                        @if (Can(ao, OrderStatus.Interrupted)) { <button class="tbtn" @onclick="() => choosingInterrupt = true"><Icon Name="pause" /> @T("action.interrupt")</button> }
+                                        @if (Can(ao, OrderStatus.Interrupted)) { <button class="tbtn" @onclick="() => pickReason = (ao, OrderStatus.Interrupted)"><Icon Name="pause" /> @T("action.interrupt")</button> }
+                                        @if (machine?.Kind == WorkplaceKind.Machine && Can(ao, OrderStatus.Teardown)) { <button class="tbtn" @onclick="() => Begin(ao, OrderStatus.Teardown)"><Icon Name="setup" /> @T("action.teardown")</button> }
                                         @if (Can(ao, OrderStatus.Finished)) { <button class="tbtn" @onclick="() => Go(ao, OrderStatus.Finished, null)"><Icon Name="stop" /> @(others.Count > 0 ? T("action.leave") : T("action.finish"))</button> }
                                     </div>
+                                    @if (machine?.Kind == WorkplaceKind.Machine)
+                                    {
+                                        <div class="tbtn-row mt-2">
+                                            @if (mode is null && wpStatus == OrderStatus.Production && CanActivity(Activities.OrderStart)) { <button class="tbtn small" @onclick="() => StartMode(MachineModeKind.Optimization, ao.Id)">@T("action.optimize")</button> }
+                                            @if (mode is null && CanActivity(Activities.OrderSetup)) { <button class="tbtn small" @onclick="() => StartMode(MachineModeKind.Sampling, ao.Id)">@T("action.sample")</button> }
+                                            @if (CanActivity(Activities.OrderSetup)) { <button class="tbtn small @(showCavities ? "primary" : string.Empty)" @onclick="ToggleCavities">@T("terminal.cavities")</button> }
+                                        </div>
+                                    }
                                 }
-                                @if (setup is { } su)
+                                @if (showCavities && setup is { } su)
                                 {
-                                    var canSetup = machine is { } sm && Access.CanOnTerminal(user, Activities.OrderSetup, sm.PlantId);
                                     <h3 class="mt-4 mb-2" style="font-size: 17px">@T("terminal.setupState")</h3>
                                     @foreach (var o in su.Outputs)
                                     {
@@ -348,34 +363,10 @@
                                             <strong style="min-width: 120px">@ord?.Number</strong>
                                             <span class="flex-grow-1">@T("terminal.tool") @(tool?.Number ?? "–")</span>
                                             <span class="caption">@T("terminal.cavities")</span>
-                                            @if (canSetup)
-                                            {
-                                                <button class="tbtn small" aria-label="−" @onclick="() => cavityEdits[key] = Math.Max(1, cavityEdits.GetValueOrDefault(key, o.Cavities) - 1)">−</button>
-                                                <strong style="min-width: 48px; text-align: center; font-size: 20px">@cavityEdits.GetValueOrDefault(key, o.Cavities)@(max is { } mx ? $" / {mx}" : string.Empty)</strong>
-                                                <button class="tbtn small" aria-label="+" @onclick="() => cavityEdits[key] = Math.Min(max ?? int.MaxValue, cavityEdits.GetValueOrDefault(key, o.Cavities) + 1)">+</button>
-                                                @if (cavityEdits.GetValueOrDefault(key, o.Cavities) != o.Cavities)
-                                                {
-                                                    <button class="tbtn small primary" @onclick="() => ApplyCavities(o)">@T("terminal.apply")</button>
-                                                }
-                                            }
-                                            else
-                                            {
-                                                <strong style="font-size: 20px">@o.Cavities@(max is { } mx ? $" / {mx}" : string.Empty)</strong>
-                                            }
-                                        </div>
-                                    }
-                                    @if (canSetup)
-                                    {
-                                        <div class="d-flex align-items-center gap-2 border-top py-2">
-                                            <select class="form-select" style="max-width: 280px; font-size: 16px" @bind="addToolId" aria-label="@T("terminal.tool")">
-                                                <option value="@Guid.Empty">@T("terminal.tool") …</option>
-                                                @foreach (var mt in Data.Tools.All().Where(x => x.PlantId == ao.PlantId && !su.ToolIds.Contains(x.Id)).OrderBy(x => x.Number))
-                                                {
-                                                    <option value="@mt.Id">@mt.Number · @mt.Name</option>
-                                                }
-                                            </select>
-                                            <input class="form-control" type="number" min="1" style="max-width: 90px; font-size: 16px" @bind="addToolCavities" aria-label="@T("terminal.cavities")" />
-                                            <button class="tbtn small" disabled="@(addToolId == Guid.Empty)" @onclick="() => AddTool(ao)">@T("terminal.addTool")</button>
+                                            <button class="tbtn small" aria-label="−" @onclick="() => cavityEdits[key] = Math.Max(1, cavityEdits.GetValueOrDefault(key, o.Cavities) - 1)">−</button>
+                                            <strong style="min-width: 64px; text-align: center; font-size: 20px">@cavityEdits.GetValueOrDefault(key, o.Cavities)@(max is { } mx ? $" / {mx}" : string.Empty)</strong>
+                                            <button class="tbtn small" aria-label="+" @onclick="() => cavityEdits[key] = Math.Min(max ?? int.MaxValue, cavityEdits.GetValueOrDefault(key, o.Cavities) + 1)">+</button>
+                                            <button class="tbtn small primary" disabled="@(cavityEdits.GetValueOrDefault(key, o.Cavities) == o.Cavities)" @onclick="() => ApplyCavities(o)">@T("terminal.apply")</button>
                                         </div>
                                     }
                                 }
@@ -384,22 +375,30 @@
                                     <h3 class="mt-4 mb-2" style="font-size: 17px">@T("terminal.next")</h3>
                                     @foreach (var nx in openOrders.Take(4))
                                     {
-                                        <div class="d-flex align-items-center gap-3 border-top py-2" style="font-size: 16px">
+                                        <div class="d-flex gap-3 border-top py-2" style="font-size: 16px">
                                             <strong style="min-width: 120px">@nx.Number</strong>
                                             <span class="flex-grow-1">@Data.Articles.Get(nx.ArticleId)?.Number · @Data.Articles.Get(nx.ArticleId)?.Name</span>
                                             <span>@Fmt.Number(nx.TargetQuantity)</span>
                                             <span class="caption" style="min-width: 120px; text-align: right">@(nx.DueDate is { } nd ? Fmt.Local(nd) : string.Empty)</span>
-                                            @if (machine?.Kind == WorkplaceKind.Machine && nx.MachineId == MachineId && Can(nx, OrderStatus.Production))
-                                            {
-                                                <button class="tbtn small" @onclick="() => Go(nx, OrderStatus.Production, null, parallel: true)"><Icon Name="play" /> @T("terminal.parallel")</button>
-                                            }
                                         </div>
                                     }
                                 }
                             }
                             else
                             {
+                                @if (pickReason is { } pickNew)
+                                {
+                                    <h2>@pickNew.Order.Number – @T("terminal.setupReason")</h2>
+                                    <ReasonGrid Reasons="PickReasons(pickNew.Target)" OnPick="r => Go(pickNew.Order, pickNew.Target, r)" />
+                                    <button class="tbtn small mt-3" @onclick="() => pickReason = null">@T("terminal.cancel")</button>
+                                }
+                                else
+                                {
                                 <h2>@T("terminal.noOrder") – @T("terminal.openOrders")</h2>
+                                @if (machine?.Kind == WorkplaceKind.Machine && mode is null && CanActivity(Activities.OrderSetup))
+                                {
+                                    <button class="tbtn small mb-2" @onclick="() => StartMode(MachineModeKind.Sampling, null)">@T("action.sample") (@T("terminal.withoutOrder"))</button>
+                                }
                                 @if (openOrders.Count == 0)
                                 {
                                     <div class="empty"><strong>@T("terminal.noOpenOrders")</strong></div>
@@ -414,11 +413,12 @@
                                                 @if (joining) { <span class="tag">@T("terminal.join"): @string.Join(", ", Orders.ActiveWorkplaces(ord.Id).Select(w => Data.Machines.Get(w)?.Number))</span> }
                                                 <div class="caption">@Data.Articles.Get(ord.ArticleId)?.Number · @Fmt.Number(ord.TargetQuantity) · @(ord.DueDate is { } due ? Fmt.Local(due) : string.Empty)</div>
                                             </div>
-                                            @if (Can(ord, OrderStatus.Setup) && !joining) { <button class="tbtn small" @onclick="() => Go(ord, OrderStatus.Setup, null)"><Icon Name="setup" /> @T("action.setup")</button> }
+                                            @if (Can(ord, OrderStatus.Setup) && !joining) { <button class="tbtn small" @onclick="() => Begin(ord, OrderStatus.Setup)"><Icon Name="setup" /> @T("action.setup")</button> }
                                             @if (Can(ord, OrderStatus.Production)) { <button class="tbtn small primary" @onclick="() => Go(ord, OrderStatus.Production, null)"><Icon Name="play" /> @(joining ? T("terminal.join") : T("action.start"))</button> }
                                         </div>
                                     }
                                 </div>
+                                }
                             }
                             break;
                     }
@@ -450,8 +450,9 @@
     private Guid? selectedOrderId;
     private MachineSetup? setup;
     private Dictionary<(Guid Order, Guid? Tool), int> cavityEdits = [];
-    private Guid addToolId;
-    private int addToolCavities = 1;
+    private MachineMode? mode;
+    private bool showCavities;
+    private (ProductionOrder Order, OrderStatus Target)? pickReason;
     private OrderKpi? orderKpi;
     private IReadOnlyList<ProductionOrder> openOrders = [];
     private IReadOnlyList<StopInfo> openStops = [];
@@ -463,7 +464,6 @@
     private long labelQuantity;
     private int labelCopies = 1;
     private bool printing;
-    private bool choosingInterrupt;
     private bool picking;
     private Guid scrapReasonId;
     private string amount = string.Empty;
@@ -516,7 +516,7 @@
     {
         if (!keepMessage)
         {
-            choosingInterrupt = false;
+            pickReason = null;
         }
 
         machine = Data.Machines.Get(MachineId);
@@ -534,6 +534,7 @@
         activeOrders = Orders.ActiveOrders(MachineId);
         active = activeOrders.FirstOrDefault(o => o.Id == selectedOrderId) ?? activeOrders.FirstOrDefault();
         setup = machine.Kind == WorkplaceKind.Machine ? Orders.Setups.Current(MachineId) : null;
+        mode = machine.Kind == WorkplaceKind.Machine ? Orders.Modes.Current(MachineId) : null;
         if (!keepMessage || cavityEdits.Count == 0)
         {
             cavityEdits = setup?.Outputs.ToDictionary(o => (o.OrderId, o.ToolId), o => o.Cavities) ?? [];
@@ -637,19 +638,15 @@
         return OrderTransitions.IsAllowed(current, target) && Access.CanOnTerminal(user, ActivityFor(target), order.PlantId);
     }
 
-    private void Go(ProductionOrder order, OrderStatus target, Guid? reasonId, bool parallel = false) => Do(() =>
+    private void Go(ProductionOrder order, OrderStatus target, Guid? reasonId) => Do(() =>
     {
         if (!Can(order, target))
         {
             throw new IncludisException(T("terminal.noRight"));
         }
 
-        Orders.Transition(order.Id, target, user?.Id, reasonId, MachineId, parallel);
-        choosingInterrupt = false;
-        if (parallel)
-        {
-            selectedOrderId = order.Id;
-        }
+        Orders.Transition(order.Id, target, user?.Id, reasonId, MachineId);
+        pickReason = null;
     });
 
     private void SelectOrder(Guid orderId)
@@ -665,13 +662,47 @@
         cavityEdits = [];
     });
 
-    private void AddTool(ProductionOrder order) => Do(() =>
+    /// <summary>Rüsten bzw. Abrüsten: gibt es mehrere Gründe (Farbwechsel, Werkzeugwechsel …), wählt der Werker.</summary>
+    private void Begin(ProductionOrder order, OrderStatus target)
     {
-        RequireActivity(Activities.OrderSetup, order.PlantId);
-        Orders.Setups.AddTool(MachineId, order.Id, addToolId, addToolCavities, user?.Id);
-        addToolId = Guid.Empty;
-        addToolCavities = 1;
-        cavityEdits = [];
+        var reasons = PickReasons(target);
+        if (reasons.Count > 1)
+        {
+            pickReason = (order, target);
+        }
+        else
+        {
+            Go(order, target, reasons.Select(r => (Guid?)r.Id).FirstOrDefault());
+        }
+    }
+
+    private IReadOnlyList<DowntimeReason> PickReasons(OrderStatus target) => target switch
+    {
+        OrderStatus.Setup => Orders.Modes.ReasonsFor(MachinePhase.Setup),
+        OrderStatus.Teardown => Orders.Modes.ReasonsFor(MachinePhase.Teardown),
+        _ => Reasons.DowntimeReasonsFor(MachineId),
+    };
+
+    private void ToggleCavities()
+    {
+        showCavities = !showCavities;
+        if (showCavities && setup is null && activeOrders.Count > 0)
+        {
+            // Aufträge ohne Rüstzustand (z. B. aus der Übernahme): Zustand jetzt festhalten, damit Kavitäten änderbar sind.
+            Do(() => Orders.Setups.Mount(MachineId, activeOrders, user?.Id));
+        }
+    }
+
+    private void StartMode(MachineModeKind kind, Guid? orderId) => Do(() =>
+    {
+        RequireActivity(kind == MachineModeKind.Optimization ? Activities.OrderStart : Activities.OrderSetup, machine!.PlantId);
+        Orders.Modes.Start(MachineId, kind, orderId, null, user?.Id);
+    });
+
+    private void EndMode() => Do(() =>
+    {
+        RequireActivity(Activities.OrderSetup, machine!.PlantId);
+        Orders.Modes.End(MachineId, user?.Id);
     });
 
     private void BookAmount(ProductionOrder order, string value) => Do(() =>

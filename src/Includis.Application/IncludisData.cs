@@ -23,6 +23,12 @@ public sealed record SystemSettings(Guid Id) : IEntity
 
     public UnbookedDowntimeMode UnbookedDowntimeMode { get; init; } = UnbookedDowntimeMode.StandardReason;
 
+    /// <summary>
+    /// Mustern geht negativ in die OEE ein: Stillstände beim Mustern senken die Verfügbarkeit, die Laufzeit zählt ohne
+    /// Produktion. Aus (Standard): Musterzeit ist aus Plankapazität und Laufzeit herausgerechnet.
+    /// </summary>
+    public bool SamplingInOee { get; init; }
+
     /// <summary>Benachrichtigung, wenn ein Stillstand länger als so viele Minuten ungebucht bleibt; 0 = aus.</summary>
     public int UnbookedDowntimeAlertMinutes { get; init; } = 30;
 
@@ -108,6 +114,8 @@ public sealed class IncludisData(IRepositoryFactory repositories, ISignalStore s
     public IRepository<ProductionOrder> Orders { get; } = changes.Observe(repositories.For<ProductionOrder>());
 
     public IRepository<MachineSetup> Setups { get; } = changes.Observe(repositories.For<MachineSetup>());
+
+    public IRepository<MachineMode> Modes { get; } = changes.Observe(repositories.For<MachineMode>());
 
     public IRepository<OrderEvent> OrderEvents { get; } = changes.Observe(repositories.For<OrderEvent>());
 

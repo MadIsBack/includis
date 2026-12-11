@@ -64,8 +64,16 @@
   "terminal.book": "登记",
   "terminal.setupState": "换模状态",
   "terminal.cavities": "模腔数",
-  "terminal.parallel": "并行生产",
-  "terminal.addTool": "添加模具",
   "terminal.apply": "应用",
-  "terminal.activeOrders": "进行中的订单"
+  "terminal.activeOrders": "进行中的订单",
+  "action.teardown": "拆模",
+  "action.optimize": "优化",
+  "action.optimizeEnd": "结束优化",
+  "action.sample": "打样",
+  "action.sampleEnd": "结束打样",
+  "status.Teardown": "拆模",
+  "terminal.setupReason": "换模类型",
+  "terminal.modeOptimization": "优化中",
+  "terminal.modeSampling": "打样中",
+  "terminal.withoutOrder": "无订单"
 }
