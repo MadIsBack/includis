@@ -11,7 +11,10 @@ Webbasiertes Manufacturing Execution System (MES) in C# / .NET 10. Nachfolger vo
 | `src/Includis.Kpi` | Kennzahlen nach INCLUDIS-Definition: Verfügbarkeit, Leistung, Qualität, OEE, Auslastung, Mengen, Taktzeit; reines C# ohne Datenbank |
 | `src/Includis.Application` | Fachlogik: Aufträge und Terminal-Buchungen, CSV-Import, Stillstände und Gründe, Kennzahlen je Schicht/Tag/Woche/Monat/Auftrag, Live-Status, Werkzeugstandzeiten, Alarme, Anmeldung; Prozessdaten, Aufgaben (BDA-Jobs), Wartung, Energie, Plantafel, ERP-Rückmeldung, Etiketten, Zeichnungen, Stammdaten-Import, Ursachenhinweise |
 | `src/Includis.Infrastructure` | Datenablage (übergangsweise JSON-Dateien, später EF Core), Signalablage je Maschine und Tag, E-Mail-Versand |
-| `src/Includis.Web` | Blazor-Oberfläche, REST-API, MCP-Server für KI-Assistenten (lesend, schreibend nach Freigabe), KI-Chat, Anmeldung, Alarmprüfung |
+| `src/Includis.Contracts` | Datenobjekte und Schnittstellen zwischen Backend und allen Oberflächen (Web, App, Fremdsysteme) |
+| `src/Includis.Client` | API-Client in C# mit Token-Erneuerung, für Web-Frontend, App und Werkzeuge |
+| `src/Includis.Web.Client` | Web-Frontend in Blazor WebAssembly: läuft im Browser, spricht nur über die API (bisher Maschinenübersicht und Laufzeiten) |
+| `src/Includis.Web` | Backend: Web-API, Anmeldung (Cookie und Token), MCP-Server, KI-Chat, Hintergrunddienste; liefert das Web-Frontend aus. Noch nicht umgestellte Seiten laufen übergangsweise als Blazor Server |
 | `src/Includis.EdgeCollector` | Maschinendatenerfassung: Simulator, Modbus TCP (E/A-Gateways), Übertragung an den Server mit Puffer |
 | `tests/` | Tests für Kennzahlen, Kalender, Fachlogik, Ablage, Berechtigungen, MCP und KI-Assistent |
 

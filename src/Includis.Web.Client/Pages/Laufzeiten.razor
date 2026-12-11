@@ -1,6 +1,6 @@
 @page "/laufzeiten"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode InteractiveWebAssembly
 @implements IDisposable
 @inject IShopfloorApi Api
 
@@ -155,7 +155,7 @@
     protected override async Task OnInitializedAsync()
     {
         var user = (await AuthState).User;
-        canBook = user.HasClaim(ClaimNames.Activity, Core.Security.Activities.DowntimeBook);
+        canBook = user.HasClaim(IncludisClaims.Activity, Permissions.DowntimeBook);
         await Load();
         timer = new Timer(_ => InvokeAsync(async () =>
         {
@@ -249,7 +249,7 @@
             ClearSelection();
             await Load();
         }
-        catch (Exception ex) when (ex is IncludisException or ApiException or Backend.ForbiddenException)
+        catch (Exception ex)
         {
             message = ex.Message;
             isError = true;
@@ -258,6 +258,12 @@
 
     private IEnumerable<DateTimeOffset> Ticks()
     {
+        // Vor dem ersten Laden (im Browser) gibt es noch keinen Zeitraum.
+        if (to <= from)
+        {
+            yield break;
+        }
+
         var hours = (to - from).TotalHours <= 9 ? 1 : 2;
         var local = TimeZoneInfo.ConvertTime(from, tz);
         var t = from.AddMinutes(-local.Minute).AddSeconds(-local.Second);
@@ -274,9 +280,9 @@
 
     private string Local(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, tz).ToString("HH:mm");
 
-    private string X(DateTimeOffset t) =>
+    private string X(DateTimeOffset t) => to <= from ? "0" :
         Math.Clamp((t - from).TotalSeconds / (to - from).TotalSeconds * 100, 0, 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
-    private string W(DateTimeOffset start, DateTimeOffset end) =>
+    private string W(DateTimeOffset start, DateTimeOffset end) => to <= from ? "0" :
         Math.Max(0.25, ((end < to ? end : to) - (start > from ? start : from)).TotalSeconds / (to - from).TotalSeconds * 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 }

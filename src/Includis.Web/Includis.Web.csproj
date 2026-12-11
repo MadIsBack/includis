@@ -8,6 +8,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Includis.Infrastructure\Includis.Infrastructure.csproj" />
     <ProjectReference Include="..\Includis.Contracts\Includis.Contracts.csproj" />
+    <ProjectReference Include="..\Includis.Web.Client\Includis.Web.Client.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" />
   </ItemGroup>
 
   <ItemGroup>

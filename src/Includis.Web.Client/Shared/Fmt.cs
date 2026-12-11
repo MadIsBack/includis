@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Security.Claims;
-using Includis.Core.Domain;
+using Includis.Contracts;
 
-namespace Includis.Web.Components.Shared;
+namespace Includis.Web.Client.Shared;
 
 /// <summary>Einheitliche Formatierung in der Oberfläche.</summary>
 public static class Fmt
@@ -23,14 +23,13 @@ public static class Fmt
     public static string Local(DateTimeOffset? value, TimeZoneInfo? tz = null) =>
         value is { } v ? TimeZoneInfo.ConvertTime(v, tz ?? TimeZoneInfo.Local).ToString("dd.MM. HH:mm", De) : "–";
 
-    public static string Status(OrderStatus status) => status switch
+    /// <summary>CSS-Klasse der ISA-101-Stufe.</summary>
+    public static string Css(Level level) => level switch
     {
-        OrderStatus.Created => "Angelegt",
-        OrderStatus.Setup => "Rüsten",
-        OrderStatus.Production => "Produktion",
-        OrderStatus.Interrupted => "Unterbrochen",
-        OrderStatus.Finished => "Beendet",
-        _ => status.ToString(),
+        Level.Alarm => "alarm",
+        Level.Warning => "warning",
+        Level.Info => "info",
+        _ => "normal",
     };
 
     /// <summary>Ampelfarbe für OEE und Verfügbarkeit.</summary>

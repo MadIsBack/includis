@@ -1,6 +1,6 @@
 @page "/uebersicht"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode InteractiveWebAssembly
 @implements IDisposable
 @inject IShopfloorApi Api
 
@@ -45,7 +45,7 @@
                 {
                     <tr class="@(r.Level == Level.Alarm ? "is-alarm" : string.Empty)">
                         <td><a href="werkstatt?maschine=@r.Number"><strong>@r.Number</strong></a> <span class="caption">@r.Group@(r.Manual ? " · Hand" : string.Empty)</span><span class="caption ell" title="@r.Name">@r.Name</span></td>
-                        <td><span class="state @MachineView.Css(r.StateLevel)">@r.StateText</span><div class="caption">@r.Since</div></td>
+                        <td><span class="state @Fmt.Css(r.StateLevel)">@r.StateText</span><div class="caption">@r.Since</div></td>
                         <td>@if (r.OrderNumber is not null) { <strong>@r.OrderNumber</strong> <div class="caption">@r.ArticleNumber@(r.AlsoOn.Count > 0 ? $" · auch {string.Join(", ", r.AlsoOn)}" : string.Empty)</div> } else { <span class="caption">–</span> }</td>
                         <td class="num">@(r.TargetQuantity is { } tq ? Fmt.Number(tq) : "–")</td>
                         <td class="num">@(r.OrderNumber is null ? "–" : Fmt.Number(r.Good))</td>
@@ -61,7 +61,7 @@
                         <td class="num">@Fmt.Percent(r.Performance)</td>
                         <td class="num">@Fmt.Number(r.PartsShift)</td>
                         <td class="caption">@r.Worker</td>
-                        <td class="wrap">@foreach (var i in r.Issues) { <div class="issue @MachineView.Css(i.Level)">@i.Text</div> }</td>
+                        <td class="wrap">@foreach (var i in r.Issues) { <div class="issue @Fmt.Css(i.Level)">@i.Text</div> }</td>
                     </tr>
                 }
             </tbody>

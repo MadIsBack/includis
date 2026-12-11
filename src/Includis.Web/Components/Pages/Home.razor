@@ -126,7 +126,7 @@ else
             var i = tree.ToList().FindIndex(n => n.Group.MachineIds.Contains(m.Id));
             return i < 0 ? (999, "Ohne Gruppe") : (i, tree[i].Path);
         });
-        var ids = MachineSelect.Resolve(selection, Data, Groups).Select(m => m.Id).ToHashSet();
+        var ids = Selections.Resolve(selection, Data, Groups).Select(m => m.Id).ToHashSet();
         views = Views.All(StatusService.All().Where(s => ids.Contains(s.Machine.Id))
             .OrderBy(s => displayGroup.GetValueOrDefault(s.Machine.Id, (999, string.Empty)).Item1).ThenBy(s => s.Machine.Number));
     }

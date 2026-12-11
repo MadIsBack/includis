@@ -40,12 +40,4 @@
         await ValueChanged.InvokeAsync(Value);
         await OnChanged.InvokeAsync();
     }
-
-    /// <summary>Löst eine Auswahl in Maschinen auf.</summary>
-    public static List<Machine> Resolve(string selection, IncludisData data, GroupService groups) => selection switch
-    {
-        "*" or "" => [.. data.Machines.All().OrderBy(m => m.Number)],
-        var s when s.StartsWith("group:", StringComparison.Ordinal) && Guid.TryParse(s[6..], out var g) => [.. groups.MachinesOf(g)],
-        var s => [.. data.Machines.All().Where(m => m.Number == s)],
-    };
 }
