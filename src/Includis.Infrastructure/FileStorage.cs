@@ -54,6 +54,8 @@ public sealed class JsonFileRepository<T> : IRepository<T>
         }
     }
 
+    public IReadOnlyList<TResult> Query<TResult>(Func<IQueryable<T>, IQueryable<TResult>> query) => [.. query(All().AsQueryable())];
+
     public T? Get(Guid id)
     {
         lock (_lock)
@@ -79,6 +81,26 @@ public sealed class JsonFileRepository<T> : IRepository<T>
             {
                 Flush();
             }
+        }
+    }
+
+    public int DeleteWhere(System.Linq.Expressions.Expression<Func<T, bool>> predicate)
+    {
+        var test = predicate.Compile();
+        lock (_lock)
+        {
+            var gone = _items.Values.Where(test).Select(e => e.Id).ToList();
+            foreach (var id in gone)
+            {
+                _items.Remove(id);
+            }
+
+            if (gone.Count > 0)
+            {
+                Flush();
+            }
+
+            return gone.Count;
         }
     }
 

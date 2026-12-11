@@ -40,6 +40,10 @@ INCLUDIS speichert in SQL Server / Azure SQL (Standard) oder PostgreSQL. Ohne An
 
 `Provider`: `SqlServer`, `PostgreSql` oder `Files`. Beim Start legt INCLUDIS fehlende Tabellen an (später über Migrationen je Datenbank). Jeder Speicher ist eine Tabelle mit dem Namen des Typs; Listen und verschachtelte Werte stehen als JSON in einer Textspalte. Rohsignale liegen in der Tabelle `Signal` mit Index auf Arbeitsplatz und Zeit.
 
+**Schichtkennzahlen (Ebene 3):** Kennzahlen über längere Zeiträume werden an den Schichtgrenzen geteilt; abgeschlossene Abschnitte (älter als 15 Minuten) stehen in der Tabelle `KpiSlice` und werden nicht neu gerechnet. Nachträgliche Buchungen, Auftragsereignisse, spät übertragene Signale und Änderungen an Kalender, Gründen, Maschinen oder Einstellungen verwerfen die betroffenen Abschnitte automatisch.
+
+**Hinweis:** Bis die Migrationen je Datenbank fertig sind, legt INCLUDIS Tabellen nur in einer neuen, leeren Datenbank an. Nach einem Update mit neuen Tabellen die Datenbank neu anlegen und die Daten erneut übernehmen.
+
 Bestehende JSON-Ablage (Entwicklung, Pilot, Vorführdaten) einmalig übernehmen, in eine leere Datenbank:
 
 ```bash

@@ -105,6 +105,7 @@ public sealed class IncludisDbContext(DbContextOptions<IncludisDbContext> option
         modelBuilder.Entity<MaterialDelivery>().Property(e => e.ExternalId).HasMaxLength(200);
         modelBuilder.Entity<MaterialDelivery>().HasIndex(e => new { e.PlantId, e.ExternalId });
         modelBuilder.Entity<NotificationLogEntry>().HasIndex(e => e.Timestamp);
+        modelBuilder.Entity<KpiSlice>().HasIndex(e => new { e.MachineId, e.OrderId, e.Start });
 
         var signals = modelBuilder.Entity<SignalRow>();
         signals.ToTable("Signal");

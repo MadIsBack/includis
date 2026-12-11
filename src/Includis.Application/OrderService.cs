@@ -206,44 +206,49 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
     }
 
     /// <summary>Statusabschnitte eines Auftrags je Arbeitsplatz; der letzte offene Abschnitt endet „jetzt“.</summary>
-    public IReadOnlyList<OrderSegment> Segments(Guid orderId)
+    public IReadOnlyList<OrderSegment> Segments(Guid orderId) =>
+        [.. BuildSegments(data.OrderEvents.Where(e => e.OrderId == orderId)).OrderBy(s => s.Interval.Start)];
+
+    /// <summary>
+    /// Alle Auftragsabschnitte an einem Arbeitsplatz, die den Zeitraum berühren. Liest nur die Ereignisse dieses
+    /// Arbeitsplatzes im Zeitraum und die letzten davor (für den Zustand zu Beginn), nie die ganze Historie.
+    /// </summary>
+    public IReadOnlyList<OrderSegment> SegmentsOnMachine(Guid machineId, TimeInterval period)
+    {
+        var (start, end) = (period.Start, period.End);
+        var inside = data.OrderEvents.Where(e => e.MachineId == machineId && e.Timestamp >= start && e.Timestamp < end);
+        var before = data.OrderEvents.Query(q => q
+            .Where(e => e.MachineId == machineId && e.Timestamp < start)
+            .OrderByDescending(e => e.Timestamp)
+            .Take(50));
+        return [.. BuildSegments(before.Concat(inside))
+            .Select(s => s.Interval.Intersect(period) is { } clipped ? s with { Interval = clipped } : null)
+            .OfType<OrderSegment>()
+            .OrderBy(s => s.Interval.Start)];
+    }
+
+    /// <summary>Abschnitte aus Ereignissen: je Auftrag und Arbeitsplatz von Ereignis zu Ereignis, der letzte bis jetzt.</summary>
+    private IEnumerable<OrderSegment> BuildSegments(IEnumerable<OrderEvent> events)
     {
         var now = time.GetUtcNow();
-        var result = new List<OrderSegment>();
-        foreach (var perMachine in data.OrderEvents.Where(e => e.OrderId == orderId).GroupBy(e => e.MachineId))
+        foreach (var perWorkplace in events.GroupBy(e => (e.OrderId, e.MachineId)))
         {
-            var events = perMachine.OrderBy(e => e.Timestamp).ToList();
-            for (var i = 0; i < events.Count; i++)
+            var list = perWorkplace.OrderBy(e => e.Timestamp).ToList();
+            for (var i = 0; i < list.Count; i++)
             {
-                var ev = events[i];
+                var ev = list[i];
                 if (ev.Status is OrderStatus.Finished or OrderStatus.Created)
                 {
                     continue;
                 }
 
-                var end = i + 1 < events.Count ? events[i + 1].Timestamp : now;
-                if (end > ev.Timestamp)
+                var to = i + 1 < list.Count ? list[i + 1].Timestamp : now;
+                if (to > ev.Timestamp)
                 {
-                    result.Add(new OrderSegment(orderId, ev.MachineId, ev.Status, new TimeInterval(ev.Timestamp, end), ev.ReasonId));
+                    yield return new OrderSegment(ev.OrderId, ev.MachineId, ev.Status, new TimeInterval(ev.Timestamp, to), ev.ReasonId);
                 }
             }
         }
-
-        return [.. result.OrderBy(s => s.Interval.Start)];
-    }
-
-    /// <summary>Alle Auftragsabschnitte an einem Arbeitsplatz, die den Zeitraum berühren.</summary>
-    public IReadOnlyList<OrderSegment> SegmentsOnMachine(Guid machineId, TimeInterval period)
-    {
-        var orderIds = data.OrderEvents.Where(e => e.MachineId == machineId && e.Timestamp < period.End)
-            .Select(e => e.OrderId)
-            .Distinct();
-
-        return [.. orderIds
-            .SelectMany(Segments)
-            .Where(s => s.MachineId == machineId)
-            .Select(s => s.Interval.Intersect(period) is { } clipped ? s with { Interval = clipped } : null)
-            .OfType<OrderSegment>()];
     }
 
     /// <summary>
@@ -261,7 +266,7 @@ public sealed class OrderService(IncludisData data, TimeProvider time)
 
         var initial = data.Signals.LastBefore(machine.Id, SignalKind.Running, period.Start)?.Value > 0.5;
         return SignalTimeline.BuildRunningIntervals(
-            data.Signals.Read(machine.Id, period).Where(s => s.Kind == SignalKind.Running).Select(s => new RunningSignal(s.Timestamp, s.Value > 0.5)),
+            data.Signals.Read(machine.Id, SignalKind.Running, period).Select(s => new RunningSignal(s.Timestamp, s.Value > 0.5)),
             period,
             initial);
     }
