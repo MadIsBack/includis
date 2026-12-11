@@ -100,5 +100,8 @@
   "terminal.withoutOrder": "ohne Auftrag",
   "terminal.confirmFinish": "Auftrag wirklich beenden:",
   "terminal.confirmLeave": "Wirklich vom Auftrag abmelden:",
-  "terminal.finishHint": "Beenden nimmt den Auftrag sofort von der Maschine. Wird noch abgerüstet, zuerst „Abrüsten“ wählen."
+  "terminal.finishHint": "Beenden nimmt den Auftrag sofort von der Maschine. Wird noch abgerüstet, zuerst „Abrüsten“ wählen.",
+  "terminal.closeContainer": "Gebinde abschließen",
+  "terminal.containerQuantity": "Menge im Gebinde",
+  "terminal.containerClosed": "Gebinde {0} mit {1} Teilen abgeschlossen."
 }

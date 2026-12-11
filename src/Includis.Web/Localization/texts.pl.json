@@ -78,5 +78,8 @@
   "terminal.withoutOrder": "bez zlecenia",
   "terminal.confirmFinish": "Na pewno zakończyć zlecenie",
   "terminal.confirmLeave": "Na pewno wylogować ze zlecenia",
-  "terminal.finishHint": "Zakończenie od razu zdejmuje zlecenie z maszyny. Jeśli trzeba jeszcze zdemontować, najpierw wybierz „Demontaż“."
+  "terminal.finishHint": "Zakończenie od razu zdejmuje zlecenie z maszyny. Jeśli trzeba jeszcze zdemontować, najpierw wybierz „Demontaż“.",
+  "terminal.closeContainer": "Close container",
+  "terminal.containerQuantity": "Quantity in container",
+  "terminal.containerClosed": "Container {0} closed with {1} parts."
 }

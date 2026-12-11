@@ -95,10 +95,29 @@ public sealed record ToolCavity(Guid ArticleId, int MaxCavities, int ActiveCavit
 /// <summary>Material einer Stückliste: Menge je Teil oder für den ganzen Auftrag.</summary>
 public sealed record MaterialLine(Guid MaterialId, decimal Quantity, bool PerPart);
 
-/// <summary>Artikel mit seinem Soll-Takt je Hub und der Material-Vorlage für neue Aufträge.</summary>
+/// <summary>
+/// Arbeitsgang im Arbeitsplan eines Artikels (Mehrstufigkeit: AG 10, AG 20 …). <see cref="StartAfterPercent"/>: wie viel vom
+/// vorherigen Arbeitsgang fertig (gut) sein muss, bevor dieser beginnen darf (0–100 %). <see cref="TakeGoodFromPrevious"/>:
+/// Sollmenge = Gutmenge des vorherigen Arbeitsgangs.
+/// </summary>
+public sealed record ArticleOperation(string Operation, Guid? MachineId, int StartAfterPercent, bool TakeGoodFromPrevious)
+{
+    public string? Name { get; init; }
+}
+
+/// <summary>Artikel mit seinem Soll-Takt je Hub, der Material-Vorlage und dem Arbeitsplan für neue Aufträge.</summary>
 public sealed record Article(Guid Id, Guid PlantId, string Number, string Name, TimeSpan? TargetCycle) : IEntity
 {
     public IReadOnlyList<MaterialLine> Materials { get; init; } = [];
+
+    /// <summary>Arbeitsgänge in Reihenfolge; leer = einstufig.</summary>
+    public IReadOnlyList<ArticleOperation> Operations { get; init; } = [];
+
+    /// <summary>Fertigteile kommen in Gebinde mit eigener Nummer und Etikett.</summary>
+    public bool UsesContainers { get; init; }
+
+    /// <summary>Standardmenge je Gebinde.</summary>
+    public long? ContainerQuantity { get; init; }
 }
 
 /// <summary>Einordnung eines Stillstandsgrundes für die Verfügbarkeit.</summary>

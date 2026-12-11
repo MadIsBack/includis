@@ -172,7 +172,7 @@
             "all" => true,
             _ => o.Status.ToString() == filter,
         })
-        .OrderBy(o => o.DueDate ?? DateTimeOffset.MaxValue).ThenBy(o => o.Number);
+        .OrderBy(o => o.DueDate ?? DateTimeOffset.MaxValue).ThenBy(o => o.Number).ThenBy(o => Routing.Key(o.Operation));
 
     protected override async Task OnInitializedAsync()
     {
@@ -223,7 +223,8 @@
                 throw new IncludisException("Auftragsnummer und Artikel sind Pflicht.");
             }
 
-            Orders.Create(editing! with
+            var isNew = Data.Orders.Get(editing!.Id) is null;
+            var template = editing! with
             {
                 PlantId = machine.PlantId,
                 Number = editNumber.Trim(),
@@ -238,9 +239,10 @@
                 DueDate = editDue is { } d ? new DateTimeOffset(d) : null,
                 RunGroup = string.IsNullOrWhiteSpace(editGroup) ? null : editGroup.Trim(),
                 ExtraToolIds = [.. editExtraTools.Where(t => t != editTool)],
-            }, Specs);
+            };
+            var saved = isNew ? Orders.CreateWithRouting(template, Specs) : [Orders.Create(template, Specs)];
             editing = null;
-            Show("Auftrag gespeichert.", false);
+            Show(saved.Count > 1 ? $"Auftrag mit {saved.Count} Arbeitsgängen angelegt ({string.Join(", ", saved.Select(o => "AG " + o.Operation))})." : "Auftrag gespeichert.", false);
         }
         catch (IncludisException ex)
         {

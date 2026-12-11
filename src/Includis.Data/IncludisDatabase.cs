@@ -85,6 +85,9 @@ public static class IncludisDatabase
                 case MachineSetup su:
                     signals.Relink(su.MachineId, su.ValidTo ?? su.ValidFrom);
                     break;
+                case MaterialState ms:
+                    signals.RelinkMaterial(ms.MachineId, ms.ValidFrom);
+                    break;
                 case MachineMode mo:
                     signals.Relink(mo.MachineId, mo.To ?? mo.From);
                     break;

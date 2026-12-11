@@ -142,18 +142,50 @@
     case "Artikel":
         <section class="surface p-0"><div class="table-wrap">
         <table class="table table-sm align-middle master">
-            <thead><tr><th>Nummer</th><th>Name</th><th class="num">Soll-Takt [s]</th><th>Materialien</th><th></th></tr></thead>
+            <thead><tr><th>Nummer</th><th>Name</th><th class="num">Soll-Takt [s]</th><th>Arbeitsplan</th><th>Materialien</th><th></th></tr></thead>
             <tbody>
                 @foreach (var a in articles)
                 {
                     @if (editing == a.Id)
                     {
-                        <tr class="edit-row"><td colspan="5"><Modal Title="@("Artikel " + a.Number)" OnClose="Cancel">
+                        <tr class="edit-row"><td colspan="6"><Modal Title="@("Artikel " + a.Number)" OnClose="Cancel">
                             <div class="row g-2">
                                 <div class="col-md-3"><label class="form-label">Nummer</label><input class="form-control" @bind="a.Number" /></div>
                                 <div class="col-md-5"><label class="form-label">Name</label><input class="form-control" @bind="a.Name" /></div>
                                 <div class="col-md-2"><label class="form-label">Soll-Takt [s]</label><input class="form-control" @bind="a.Cycle" /></div>
                             </div>
+                            <h3 class="h6 mt-3 mb-1">Arbeitsplan (Mehrstufigkeit)</h3>
+                            <div class="form-text mb-1">Leer = einstufig. Für jeden Arbeitsgang entsteht beim Anlegen eines Auftrags ein eigener Auftrag mit gleicher Nummer. „Start ab“: so viel vom vorherigen Arbeitsgang muss gut fertig sein, bevor dieser beginnen darf.</div>
+                            @if (a.Operations.Count > 0)
+                            {
+                                <table class="table table-sm align-middle w-auto mb-1">
+                                    <thead><tr><th>AG</th><th>Bezeichnung</th><th>Arbeitsplatz</th><th>Start ab [% vom Vorgänger]</th><th>Sollmenge = Gutmenge Vorgänger</th><th></th></tr></thead>
+                                    <tbody>
+                                        @foreach (var op in a.Operations)
+                                        {
+                                            <tr>
+                                                <td><input class="form-control form-control-sm" style="width: 70px" @bind="op.Operation" /></td>
+                                                <td><input class="form-control form-control-sm" style="width: 180px" @bind="op.Name" /></td>
+                                                <td><select class="form-select form-select-sm" @bind="op.MachineText"><option value="">beim Anlegen wählen</option>@foreach (var mc in Data.Machines.All().OrderBy(x => x.Number)) { <option value="@mc.Id">@mc.Number · @mc.Name</option> }</select></td>
+                                                <td><select class="form-select form-select-sm" style="width: 110px" @bind="op.StartAfterPercent">@foreach (var pc in Percents) { <option value="@pc">@pc %</option> }</select></td>
+                                                <td class="text-center"><input class="form-check-input" type="checkbox" @bind="op.TakeGood" /></td>
+                                                <td><button class="btn btn-sm btn-link text-danger" @onclick="() => a.Operations.Remove(op)">entfernen</button></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => a.Operations.Add(new OperationRow { Operation = ((a.Operations.Count + 1) * 10).ToString() })">Arbeitsgang hinzufügen</button>
+
+                            <h3 class="h6 mt-3 mb-1">Gebinde</h3>
+                            <div class="d-flex gap-3 align-items-center">
+                                <div class="form-check"><input class="form-check-input" type="checkbox" id="geb-@a.Id" @bind="a.UsesContainers" /><label class="form-check-label" for="geb-@a.Id">Fertigteile kommen in Gebinde mit eigener Nummer</label></div>
+                                @if (a.UsesContainers)
+                                {
+                                    <span class="caption">Menge je Gebinde</span><input class="form-control form-control-sm" style="width: 120px" type="number" min="1" @bind="a.ContainerQuantity" />
+                                }
+                            </div>
+
                             <h3 class="h6 mt-3 mb-1">Materialien (Vorlage für neue Aufträge)</h3>
                             @foreach (var mt in a.Materials)
                             {
@@ -181,6 +213,7 @@
                             <td><strong>@a.Number</strong></td>
                             <td>@a.Name</td>
                             <td class="num">@(string.IsNullOrEmpty(a.Cycle) ? "–" : a.Cycle)</td>
+                            <td class="caption">@string.Join(" → ", a.Operations.Select(o => $"AG {o.Operation}"))</td>
                             <td class="caption">@string.Join(", ", a.Materials.Select(x => Data.Materials.Get(x.MaterialId)?.Number))</td>
                             <td class="text-end"><button class="btn btn-sm btn-link" @onclick:stopPropagation @onclick="() => Edit(a.Id)">Bearbeiten</button></td>
                         </tr>
@@ -320,9 +353,13 @@
 
     private sealed class MachineRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public WorkplaceKind Kind { get; set; } public Guid PlantId { get; set; } public int ShortStopSeconds { get; set; } = 60; public double TolMinus { get; set; } = 10; public double TolPlus { get; set; } = 10; public string? Source { get; set; } public Guid? CalendarId; public string CalendarText { get => CalendarId?.ToString() ?? ""; set => CalendarId = Guid.TryParse(value, out var g) ? g : null; } }
     private sealed class CavityRow { public Guid ArticleId { get; set; } public int Active { get; set; } = 1; public int Max { get; set; } = 1; }
+    private sealed class OperationRow { public string Operation { get; set; } = "10"; public string? Name { get; set; } public Guid? MachineId; public string MachineText { get => MachineId?.ToString() ?? ""; set => MachineId = Guid.TryParse(value, out var g) ? g : null; } public int StartAfterPercent { get; set; } public bool TakeGood { get; set; } }
+
+    private static readonly int[] Percents = [0, 5, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100];
+
     private sealed class MaterialRow { public Guid MaterialId { get; set; } public decimal Quantity { get; set; } public bool PerPart { get; set; } = true; }
     private sealed class ToolRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public int Multiplier { get; set; } = 1; public int? Max { get; set; } public int Parallel { get; set; } = 1; public long? Life { get; set; } public double WarnPercent { get; set; } = 90; public long Strokes; public Guid PlantId; public List<CavityRow> Cavities = []; }
-    private sealed class ArticleRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public string? Cycle { get; set; } public Guid PlantId; public List<MaterialRow> Materials = []; }
+    private sealed class ArticleRow { public Guid Id; public string Number { get; set; } = ""; public string Name { get; set; } = ""; public string? Cycle { get; set; } public Guid PlantId; public List<MaterialRow> Materials = []; public List<OperationRow> Operations = []; public bool UsesContainers { get; set; } public long? ContainerQuantity { get; set; } }
     private sealed class ReasonRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Category { get; set; } public bool Planned { get; set; } public bool OrderShortage { get; set; } public string Phase { get; set; } = ""; public bool UnbookedDefault { get; set; } public List<Guid> MachineIds = []; public List<Guid> GroupIds = []; }
     private sealed class ScrapRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public List<Guid> MachineIds = []; public List<Guid> GroupIds = []; }
     private sealed class PlantRow { public Guid Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string TimeZone { get; set; } = "Europe/Berlin"; }
@@ -396,6 +433,9 @@
         {
             Id = a.Id, Number = a.Number, Name = a.Name, Cycle = a.TargetCycle?.TotalSeconds.ToString("0.##"), PlantId = a.PlantId,
             Materials = [.. a.Materials.Select(x => new MaterialRow { MaterialId = x.MaterialId, Quantity = x.Quantity, PerPart = x.PerPart })],
+            Operations = [.. a.Operations.Select(o => new OperationRow { Operation = o.Operation, Name = o.Name, MachineId = o.MachineId, StartAfterPercent = o.StartAfterPercent, TakeGood = o.TakeGoodFromPrevious })],
+            UsesContainers = a.UsesContainers,
+            ContainerQuantity = a.ContainerQuantity,
         })];
         reasons = [.. Data.DowntimeReasons.All().OrderBy(r => r.Category).ThenBy(r => r.Name).Select(r => new ReasonRow
         {
@@ -503,6 +543,10 @@
         Data.Articles.Save(new Article(a.Id, a.PlantId == Guid.Empty ? DefaultPlant : a.PlantId, a.Number, a.Name, cycle > 0 ? TimeSpan.FromSeconds(cycle) : null)
         {
             Materials = [.. a.Materials.Select(x => new MaterialLine(x.MaterialId, x.Quantity, x.PerPart))],
+            Operations = [.. a.Operations.Where(o => !string.IsNullOrWhiteSpace(o.Operation)).OrderBy(o => Routing.Key(o.Operation))
+                .Select(o => new ArticleOperation(o.Operation.Trim(), o.MachineId, Math.Clamp(o.StartAfterPercent, 0, 100), o.TakeGood) { Name = o.Name })],
+            UsesContainers = a.UsesContainers,
+            ContainerQuantity = a.UsesContainers && a.ContainerQuantity is > 0 ? a.ContainerQuantity : null,
         });
         Show("Gespeichert.");
     }

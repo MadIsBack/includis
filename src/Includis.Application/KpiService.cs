@@ -19,9 +19,23 @@ public sealed record OrderKpi(ProductionOrder Order, QuantityResult Quantities, 
 }
 
 /// <summary>Baut aus Rohdaten, Kalender und Buchungen die Eingaben der Kennzahlen-Bibliothek.</summary>
-public sealed class KpiService(IncludisData data, OrderService orders, TimeProvider time)
+public sealed class KpiService
 {
-    private readonly KpiCache cache = new(data, time);
+    private readonly IncludisData data;
+    private readonly OrderService orders;
+    private readonly TimeProvider time;
+    private readonly KpiCache cache;
+
+    public KpiService(IncludisData data, OrderService orders, TimeProvider time)
+    {
+        this.data = data;
+        this.orders = orders;
+        this.time = time;
+        cache = new KpiCache(data, time);
+
+        // Mehrstufigkeit: Gutmenge des vorherigen Arbeitsgangs prüfen bzw. übernehmen.
+        orders.GoodQuantity ??= o => ForOrder(o.Id).Quantities.Good;
+    }
 
     /// <summary>Zeitraum auf „bis jetzt“ kürzen: Zukunft hat weder Laufzeit noch Plankapazität.</summary>
     private TimeInterval? UpToNow(TimeInterval period)

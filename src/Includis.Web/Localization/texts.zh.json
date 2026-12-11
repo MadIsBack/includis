@@ -78,5 +78,8 @@
   "terminal.withoutOrder": "无订单",
   "terminal.confirmFinish": "确定结束订单",
   "terminal.confirmLeave": "确定退出订单",
-  "terminal.finishHint": "结束会立即将订单从设备移除。如需拆模，请先选择“拆模”。"
+  "terminal.finishHint": "结束会立即将订单从设备移除。如需拆模，请先选择“拆模”。",
+  "terminal.closeContainer": "Close container",
+  "terminal.containerQuantity": "Quantity in container",
+  "terminal.containerClosed": "Container {0} closed with {1} parts."
 }

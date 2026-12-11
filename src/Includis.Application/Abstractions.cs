@@ -72,6 +72,9 @@ public interface ISignalStore
     /// <summary>Summe der Werte einer Art (z. B. Hübe), bei einer Datenbank dort gerechnet.</summary>
     double Sum(Guid machineId, SignalKind kind, TimeInterval period) =>
         Read(machineId, period).Where(s => s.Kind == kind).Sum(s => s.Value);
+
+    /// <summary>Erste und letzte Schussnummer im Zeitraum; <c>null</c>, wenn die Ablage keine Schüsse nummeriert.</summary>
+    Core.Domain.ShotRange? ShotRange(Guid machineId, DateTimeOffset from, DateTimeOffset to) => null;
 }
 
 /// <summary>Anhang einer E-Mail.</summary>
