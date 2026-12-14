@@ -12,21 +12,16 @@ public sealed class OrderPlanner(SimContext sim)
     private SimOptions O => sim.Options;
 
     /// <summary>
-    /// Geplante Aufträge der Maschine, die in allen Zielen existieren, nicht zu einem Fertigungsverbund gehören und deren
-    /// Werkzeuge frei sind. Gibt es keinen, wird ein SIM-Auftrag angelegt.
+    /// Geplante Aufträge der Maschine, die nicht zu einem Fertigungsverbund gehören und deren Werkzeuge frei sind.
+    /// Gibt es keinen, wird ein SIM-Auftrag angelegt.
     /// </summary>
     public async Task<ProductionOrder?> NextOrderAsync(string machine, CancellationToken ct)
     {
         var busy = await BusyToolsAsync(machine, ct);
         var candidates = new List<ProductionOrder>();
-        foreach (var order in (await sim.Primary.OrdersAsync(machine, ct, 0)).Where(o => o.Status == OrderStatus.Created))
+        foreach (var order in (await sim.Server.OrdersAsync(machine, ct, 0)).Where(o => o.Status == OrderStatus.Created))
         {
             if (!string.IsNullOrWhiteSpace(order.RunGroup) || sim.SkippedOrders.ContainsKey(Key(machine, order)))
-            {
-                continue;
-            }
-
-            if (!await ExistsEverywhereAsync(machine, order, ct))
             {
                 continue;
             }
@@ -57,18 +52,15 @@ public sealed class OrderPlanner(SimContext sim)
 
     public static string Key(string machine, ProductionOrder order) => $"{machine}|{order.Number}|{order.Operation}";
 
-    /// <summary>Werkzeugnummern, die auf einer anderen Maschine stecken (in irgendeinem Ziel oder in der Simulation).</summary>
+    /// <summary>Werkzeugnummern, die auf einer anderen Maschine stecken (laut Server oder in der Simulation).</summary>
     public async Task<HashSet<string>> BusyToolsAsync(string machine, CancellationToken ct)
     {
         var busy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var target in sim.Targets)
+        foreach (var (tool, machines) in await sim.Server.MountedToolsAsync(ct))
         {
-            foreach (var (tool, machines) in await target.MountedToolsAsync(ct))
+            if (machines.Any(m => !string.Equals(m, machine, StringComparison.OrdinalIgnoreCase)))
             {
-                if (machines.Any(m => !string.Equals(m, machine, StringComparison.OrdinalIgnoreCase)))
-                {
-                    busy.Add(tool);
-                }
+                busy.Add(tool);
             }
         }
 
@@ -84,22 +76,9 @@ public sealed class OrderPlanner(SimContext sim)
     }
 
     public IReadOnlyList<string> ToolNumbers(ProductionOrder order) =>
-        [.. order.AllToolIds.Select(id => sim.Primary.ToolById(id)?.Number).OfType<string>()];
+        [.. order.AllToolIds.Select(id => sim.Server.ToolById(id)?.Number).OfType<string>()];
 
     private bool IsSim(ProductionOrder order) => order.Number.StartsWith(O.Orders.Prefix, StringComparison.OrdinalIgnoreCase);
-
-    private async Task<bool> ExistsEverywhereAsync(string machine, ProductionOrder order, CancellationToken ct)
-    {
-        foreach (var target in sim.Targets.Skip(1))
-        {
-            if (await target.FindOrderAsync(machine, order.Number, order.Operation, ct) is null)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
 
     /// <summary>
     /// Neuer Auftrag nach dem Vorbild des letzten Auftrags der Maschine, mit einem anderen Artikel, der hier schon gelaufen ist.
@@ -107,7 +86,7 @@ public sealed class OrderPlanner(SimContext sim)
     /// </summary>
     public async Task<ProductionOrder?> CreateSimOrderAsync(string machine, HashSet<string> busy, CancellationToken ct)
     {
-        var primary = sim.Primary;
+        var primary = sim.Server;
         if (!primary.Machines.TryGetValue(machine, out var m))
         {
             return null;
@@ -190,36 +169,27 @@ public sealed class OrderPlanner(SimContext sim)
             PlannedSetupMinutes = source.PlannedSetupMinutes > 0 ? source.PlannedSetupMinutes : template.PlannedSetupMinutes,
         };
 
-        var results = await sim.Targets.ForAllAsync(sim, async t =>
+        var result = await sim.Server.RunAsync(sim, () => sim.Server.Api.CreateOrderAsync(model, ct));
+        sim.Server.InvalidateOrders(machine);
+        if (!result.Ok)
         {
-            var mapped = Map(t, model, machine, article, tool);
-            return mapped is null ? new ActionResult(false, "Stammdaten fehlen (Maschine, Artikel oder Werkzeug)") : await t.Api.CreateOrderAsync(mapped, ct);
-        });
-        sim.Log.Write(LogArea.Auftrag, $"{machine}: SIM-Auftrag {number} angelegt, Artikel {article.Number}, Soll {model.TargetQuantity}, Takt {model.TargetCycle.TotalSeconds:0.##} s, Werkzeug {tool?.Number ?? "-"}: {Targets.Describe(sim, results)}");
-        Targets.CheckSame(sim, $"{machine}: Anlegen {number}", results);
-        foreach (var t in sim.Targets)
-        {
-            t.InvalidateOrders(machine);
-        }
-
-        if (!results[0].Ok)
-        {
+            sim.Log.Write(LogArea.Warnung, $"{machine}: SIM-Auftrag {number} nicht angelegt: {result.Message}");
             return null;
         }
 
+        sim.Log.Write(LogArea.Auftrag, $"{machine}: SIM-Auftrag {number} angelegt, Artikel {article.Number}, Soll {model.TargetQuantity}, Takt {model.TargetCycle.TotalSeconds:0.##} s, Werkzeug {tool?.Number ?? "-"}");
         Interlocked.Increment(ref sim.Created);
         return model;
     }
 
-    /// <summary>Werkzeuge, die frei sind, eine eindeutige Nummer haben, in allen Zielen existieren und den Artikel können.</summary>
+    /// <summary>Werkzeuge, die frei sind, eine eindeutige Nummer haben und den Artikel können.</summary>
     public IEnumerable<Tool> FreeTools(Guid plantId, Guid articleId, HashSet<string> busy)
     {
-        var primary = sim.Primary;
+        var primary = sim.Server;
         var duplicates = primary.Tools.GroupBy(t => (t.PlantId, t.Number)).Where(g => g.Count() > 1).Select(g => g.Key.Number).ToHashSet();
         return primary.Tools
             .Where(t => t.PlantId == plantId && !duplicates.Contains(t.Number) && !busy.Contains(t.Number))
             .Where(t => t.MaxFor(articleId) > 0)
-            .Where(t => sim.Targets.Skip(1).All(x => x.Tools.Count(y => y.Number == t.Number) == 1))
             .OrderBy(t => t.Number, StringComparer.Ordinal);
     }
 
@@ -227,102 +197,18 @@ public sealed class OrderPlanner(SimContext sim)
     private async Task<ProductionOrder?> ReplaceToolAsync(string machine, ProductionOrder order, HashSet<string> busy, CancellationToken ct)
     {
         var tool = FreeTools(order.PlantId, order.ArticleId, busy).FirstOrDefault();
-        var article = sim.Primary.Articles.GetValueOrDefault(order.ArticleId);
-        if (tool is null || article is null)
+        if (tool is null)
         {
             return null;
         }
 
         var updated = order with { ToolId = tool.Id, ExtraToolIds = [], Multiplier = Math.Max(1, tool.ActiveFor(order.ArticleId)) };
-        var results = await sim.Targets.ForAllAsync(sim, async t =>
-        {
-            var existing = await t.FindOrderAsync(machine, order.Number, order.Operation, ct);
-            var mapped = existing is null ? null : Map(t, updated, machine, article, tool);
-            return mapped is null ? new ActionResult(false, "Auftrag oder Stammdaten fehlen") : await t.Api.CreateOrderAsync(mapped with { Id = existing!.Id }, ct);
-        });
-        sim.Log.Write(LogArea.Auftrag, $"{machine}: {order.Number} Werkzeug nachgetragen: {tool.Number}: {Targets.Describe(sim, results)}");
-        foreach (var t in sim.Targets)
-        {
-            t.InvalidateOrders(machine);
-        }
-
-        return results[0].Ok ? updated : null;
+        var result = await sim.Server.RunAsync(sim, () => sim.Server.Api.CreateOrderAsync(updated, ct));
+        sim.Server.InvalidateOrders(machine);
+        sim.Log.Write(result.Ok ? LogArea.Auftrag : LogArea.Warnung, $"{machine}: {order.Number} Werkzeug {tool.Number} nachgetragen{(result.Ok ? string.Empty : ": " + result.Message)}");
+        return result.Ok ? updated : null;
     }
 
-    private async Task<bool> NumberTakenAsync(string machine, string number, CancellationToken ct)
-    {
-        foreach (var t in sim.Targets)
-        {
-            if ((await t.OrdersAsync(machine, ct, 0)).Any(o => o.Number == number))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Auftrag mit den Ids des Ziels (Zuordnung über Nummern).</summary>
-    private static ProductionOrder? Map(TargetContext t, ProductionOrder model, string machine, Article article, Tool? tool)
-    {
-        if (!t.Machines.TryGetValue(machine, out var m) || t.ArticleByNumber(m.PlantId, article.Number) is not { } a)
-        {
-            return null;
-        }
-
-        Guid? toolId = null;
-        if (tool is not null)
-        {
-            if (t.ToolByNumber(m.PlantId, tool.Number) is not { } tt)
-            {
-                return null;
-            }
-
-            toolId = tt.Id;
-        }
-
-        return model with { PlantId = m.PlantId, MachineId = m.Id, ArticleId = a.Id, ToolId = toolId, ExtraToolIds = [] };
-    }
-}
-
-/// <summary>Aktionen auf allen Zielen gleichzeitig; im Modus „nur protokollieren“ wird nichts gesendet.</summary>
-public static class Targets
-{
-    public static async Task<IReadOnlyList<ActionResult>> ForAllAsync(this IReadOnlyList<TargetContext> targets, SimContext sim, Func<TargetContext, Task<ActionResult>> action)
-    {
-        if (sim.Options.DryRun)
-        {
-            return [.. targets.Select(_ => new ActionResult(true, "nur protokolliert"))];
-        }
-
-        var timeout = TimeSpan.FromSeconds(sim.Options.Orders.ActionTimeoutSeconds);
-        var tasks = targets.Select(async t =>
-        {
-            try
-            {
-                return await action(t).WaitAsync(timeout);
-            }
-            catch (TimeoutException)
-            {
-                return new ActionResult(false, $"Zeitlimit {timeout.TotalSeconds:0} s");
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException)
-            {
-                return new ActionResult(false, ex.Message);
-            }
-        });
-        return await Task.WhenAll(tasks);
-    }
-
-    public static string Describe(SimContext sim, IReadOnlyList<ActionResult> results) =>
-        string.Join(", ", results.Select((r, i) => $"{sim.Targets[i].Name} {(r.Ok ? "ok" : "Fehler")}{(r.StatusAfter is { } s ? $" ({s})" : string.Empty)}{(r.Ok ? string.Empty : $" „{r.Message}“")}"));
-
-    /// <summary>Unterschiedliche Ergebnisse in den Zielen → Abweichung im Log.</summary>
-    public static void CheckSame(SimContext sim, string what, IReadOnlyList<ActionResult> results)
-    {
-        if (results.Count > 1 && results.Any(r => r.Ok != results[0].Ok || r.StatusAfter != results[0].StatusAfter))
-        {
-            sim.Log.Write(LogArea.Abweichung, $"{what}: {Describe(sim, results)}");
-        }
-    }
+    private async Task<bool> NumberTakenAsync(string machine, string number, CancellationToken ct) =>
+        (await sim.Server.OrdersAsync(machine, ct, 0)).Any(o => o.Number == number);
 }

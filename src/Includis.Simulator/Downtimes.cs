@@ -2,7 +2,7 @@ using Includis.Core.Domain;
 
 namespace Includis.Simulator;
 
-/// <summary>Stillstandsstatistik je Maschine aus der eigenen Vergangenheit (führendes Ziel).</summary>
+/// <summary>Stillstandsstatistik je Maschine aus der eigenen Vergangenheit.</summary>
 public static class StopStatistics
 {
     /// <summary>
@@ -64,7 +64,7 @@ public sealed class ReasonBooker(SimContext sim)
 
     public DowntimeReason? PickReason(Machine machine)
     {
-        var candidates = sim.Primary.Reasons
+        var candidates = sim.Server.Reasons
             .Where(Bookable)
             .Where(r => (r.MachineIds.Count == 0 && r.GroupIds.Count == 0) || r.MachineIds.Contains(machine.Id) || _weights.ContainsKey(r.Code))
             .ToList();
@@ -77,18 +77,18 @@ public sealed class ReasonBooker(SimContext sim)
         return weighted.Any(w => w.Item2 > 0) ? sim.Random.Weighted(weighted) : candidates[sim.Random.Index(candidates.Count)];
     }
 
-    /// <summary>Einen Stillstand der Maschine nachbuchen (in allen Zielen oder in keinem).</summary>
+    /// <summary>Einen Stillstand der Maschine nachbuchen.</summary>
     public async Task BookAsync(string machine, CancellationToken ct)
     {
         var now = sim.Now;
-        if (!sim.Primary.Machines.TryGetValue(machine, out var m))
+        if (!sim.Server.Machines.TryGetValue(machine, out var m))
         {
             return;
         }
 
         var from = now.AddDays(-O.WindowMaxDays);
         var to = now.AddDays(-O.WindowMinDays);
-        var stops = (await sim.Primary.Api.StopsAsync(machine, from, now, ct))
+        var stops = (await sim.Server.Api.StopsAsync(machine, from, now, ct))
             .Where(s => !s.IsShortStop && s.Start <= to && s.End < now.AddSeconds(-5))
             .Where(s => O.OnlyUnbooked ? s.Reason is null || s.Reason.IsUnbookedDefault : s.Reason?.EffectivePhase is null)
             .ToList();
@@ -104,28 +104,14 @@ public sealed class ReasonBooker(SimContext sim)
             return;
         }
 
-        // Die Zeile wird in jedem Ziel getrennt gesucht: gleiche Maschine, Beginn innerhalb der Toleranz, die nächstliegende.
-        var matches = new List<(TargetContext Target, StopDto Stop, DowntimeReason Reason)>();
-        foreach (var target in sim.Targets)
+        var result = await sim.Server.RunAsync(sim, () => sim.Server.Api.AssignStopAsync(machine, stop.Start, stop.End, reason.Id, sim.Options.PersonnelNumber, ct));
+        if (!result.Ok)
         {
-            var found = target == sim.Primary ? stop : (await target.Api.StopsAsync(machine, stop.Start.AddSeconds(-O.ToleranceSeconds), stop.End.AddSeconds(O.ToleranceSeconds), ct))
-                .Where(s => Math.Abs((s.Start - stop.Start).TotalSeconds) <= O.ToleranceSeconds)
-                .MinBy(s => Math.Abs((s.Start - stop.Start).TotalSeconds));
-            var targetReason = target.ReasonByCode(reason.Code);
-            if (found is null || targetReason is null)
-            {
-                sim.Log.Write(LogArea.Abweichung, $"{machine}: Stillstand {stop.Start.ToLocalTime():dd.MM. HH:mm:ss} {(found is null ? "fehlt" : $"Grund {reason.Code} fehlt")} in {target.Name}; es wird in keinem Ziel gebucht");
-                return;
-            }
-
-            matches.Add((target, found, targetReason));
+            sim.Log.Write(LogArea.Warnung, $"{machine}: Grund {reason.Code} nicht gebucht: {result.Message}");
+            return;
         }
 
-        var results = sim.Options.DryRun
-            ? [.. matches.Select(_ => new ActionResult(true, "nur protokolliert"))]
-            : await Task.WhenAll(matches.Select(x => x.Target.Api.AssignStopAsync(machine, x.Stop.Start, x.Stop.End, x.Reason.Id, sim.Options.PersonnelNumber, ct)));
         Interlocked.Increment(ref sim.ReasonsBooked);
-        sim.Log.Write(LogArea.Stillstand, $"{machine}: Stillstand {stop.Start.ToLocalTime():dd.MM. HH:mm:ss}–{stop.End.ToLocalTime():HH:mm:ss} ({(stop.End - stop.Start).TotalMinutes:0.#} min) Grund {reason.Code} „{reason.Name}“: {Targets.Describe(sim, results)}");
-        Targets.CheckSame(sim, $"{machine}: Grund nachbuchen", results);
+        sim.Log.Write(LogArea.Stillstand, $"{machine}: Stillstand {stop.Start.ToLocalTime():dd.MM. HH:mm:ss}–{stop.End.ToLocalTime():HH:mm:ss} ({(stop.End - stop.Start).TotalMinutes:0.#} min) Grund {reason.Code} „{reason.Name}“");
     }
 }

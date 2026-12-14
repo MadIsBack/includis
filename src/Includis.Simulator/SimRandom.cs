@@ -2,7 +2,7 @@ namespace Includis.Simulator;
 
 /// <summary>
 /// Zufallsgenerator mit festem Startwert. Gleicher Seed ergibt dieselbe Zahlenfolge; weil die Zeitpunkte nie exakt gleich
-/// sind, ist ein zweiter Lauf ähnlich, nicht identisch. Entscheidend ist, dass alle Ziele dieselben Werte bekommen.
+/// sind, ist ein zweiter Lauf ähnlich, nicht identisch.
 /// </summary>
 public sealed class SimRandom(int seed)
 {

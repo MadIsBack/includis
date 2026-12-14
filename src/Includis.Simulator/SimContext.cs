@@ -1,11 +1,10 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using Includis.Core.Domain;
 
 namespace Includis.Simulator;
 
-/// <summary>Gemeinsamer Zustand des Simulators: Einstellungen, Zufall, Ziele, Maschinen, Zähler.</summary>
-public sealed class SimContext(SimOptions options, IReadOnlyList<ITarget> targets, SimLog log, TimeProvider time)
+/// <summary>Gemeinsamer Zustand des Simulators: Einstellungen, Zufall, Server, Maschinen, Zähler.</summary>
+public sealed class SimContext(SimOptions options, ITarget server, SimLog log, TimeProvider time)
 {
     public SimOptions Options { get; } = options;
 
@@ -15,18 +14,12 @@ public sealed class SimContext(SimOptions options, IReadOnlyList<ITarget> target
 
     public TimeProvider Time { get; } = time;
 
-    public IReadOnlyList<TargetContext> Targets { get; } = [.. targets.Select(t => new TargetContext(t, time))];
-
-    /// <summary>Führendes Ziel: Stammdaten, Statistik und Auftragsauswahl kommen von hier.</summary>
-    public TargetContext Primary => Targets[0];
+    public ServerContext Server { get; } = new(server, time);
 
     public ConcurrentDictionary<string, MachineSim> Machines { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Aufträge, deren Rüsten gescheitert ist; werden in diesem Lauf nicht mehr gewählt.</summary>
     public ConcurrentDictionary<string, byte> SkippedOrders { get; } = new();
-
-    /// <summary>Aufträge, die der Simulator in diesem Lauf angefasst hat (für den Vergleich): Maschine → Schlüssel.</summary>
-    public ConcurrentDictionary<string, (string Machine, string Number, string? Operation)> TouchedOrders { get; } = new();
 
     public DateTimeOffset SimStart { get; set; }
 
@@ -42,9 +35,6 @@ public sealed class SimContext(SimOptions options, IReadOnlyList<ITarget> target
 
     /// <summary>Werkzeugnummern, die der Simulator selbst gerade belegt (Maschine → Werkzeuge der aktiven Aufträge).</summary>
     public ConcurrentDictionary<string, string[]> SimTools { get; } = new(StringComparer.OrdinalIgnoreCase);
-
-    public void Touch(string machine, ProductionOrder order) =>
-        TouchedOrders[$"{machine}|{order.Number}|{order.Operation}"] = (machine, order.Number, order.Operation);
 }
 
 /// <summary>Merkt geplante Enden und Rüstzeiten je Maschine; nach einem Neustart gelten sie weiter, solange derselbe Auftrag läuft.</summary>

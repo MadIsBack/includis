@@ -9,7 +9,7 @@ public enum Phase
     Pause,
 }
 
-/// <summary>Auftrag, wie ihn der Simulator kennt (über die Nummer in allen Zielen gleich).</summary>
+/// <summary>Auftrag, wie ihn der Simulator kennt (Nummer und Arbeitsgang).</summary>
 public sealed record SimOrder(string Number, string? Operation, long TargetQuantity, double TargetCycleSeconds, int Cavities)
 {
     public string Key => Operation is null ? Number : $"{Number} AG {Operation}";
@@ -28,7 +28,7 @@ public sealed record StopProfile(double StopsPerDay, double MedianMinutes, int S
 
 /// <summary>
 /// Zustand und Signale einer Maschine. Rein rechnerisch, ohne Netz: entscheidet Lauf/Stillstand und Takte und sammelt die
-/// Signale mit exaktem Zeitstempel. Der Simulator sendet sie anschließend unverändert an alle Ziele.
+/// Signale mit exaktem Zeitstempel. Der Simulator sendet sie anschließend an den Server.
 /// </summary>
 public sealed class MachineSim(string number, SimRandom random, SimOptions options)
 {

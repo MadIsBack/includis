@@ -7,15 +7,14 @@ public enum LogArea
 {
     Start,
     Auftrag,
-    Abweichung,
+    Warnung,
     Signal,
     Stillstand,
-    Vergleich,
     Zusammenfassung,
 }
 
 /// <summary>
-/// Tageslog (eine Datei je Tag) und Konsole. Abweichungen zwischen den Zielen stehen unter „Abweichung“.
+/// Tageslog (eine Datei je Tag) und Konsole. Fehlgeschlagene Aktionen und Verbindungsprobleme stehen unter „Warnung“.
 /// </summary>
 public sealed class SimLog(string? directory, ILogger? logger = null, TimeProvider? time = null)
 {
@@ -25,7 +24,7 @@ public sealed class SimLog(string? directory, ILogger? logger = null, TimeProvid
     /// <summary>Für Tests: alle Einträge im Speicher.</summary>
     public List<(LogArea Area, string Text)> Entries { get; } = [];
 
-    public int Deviations { get; private set; }
+    public int Warnings { get; private set; }
 
     public void Write(LogArea area, string text)
     {
@@ -38,9 +37,9 @@ public sealed class SimLog(string? directory, ILogger? logger = null, TimeProvid
                 Entries.RemoveRange(0, 5_000);
             }
 
-            if (area == LogArea.Abweichung)
+            if (area == LogArea.Warnung)
             {
-                Deviations++;
+                Warnings++;
             }
 
             if (directory is not null)
@@ -51,7 +50,7 @@ public sealed class SimLog(string? directory, ILogger? logger = null, TimeProvid
             }
         }
 
-        if (area == LogArea.Abweichung)
+        if (area == LogArea.Warnung)
         {
             logger?.LogWarning("[{Area}] {Text}", area, text);
         }

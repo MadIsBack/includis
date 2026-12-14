@@ -16,7 +16,7 @@ public enum SignalKind
     Process,
 }
 
-/// <summary>Ein Maschinensignal mit Zeitstempel; wird in alle Ziele mit demselben Zeitstempel geschrieben.</summary>
+/// <summary>Ein Maschinensignal mit Zeitstempel.</summary>
 public sealed record SimSignal(DateTimeOffset Timestamp, SignalKind Kind, double Value, string? Channel = null);
 
 /// <summary>Erkannter Stillstand, wie ihn der Server meldet.</summary>
@@ -29,14 +29,12 @@ public sealed record StopDto(StopInterval Interval, bool IsShortStop, DowntimeRe
 
 public sealed record StopInterval(DateTimeOffset Start, DateTimeOffset End);
 
-/// <summary>Ergebnis einer Auftragsaktion in einem Ziel.</summary>
+/// <summary>Ergebnis einer Aktion am Server.</summary>
 public sealed record ActionResult(bool Ok, string Message, OrderStatus? StatusAfter = null);
 
-/// <summary>Zugriff auf einen INCLUDIS-Server; im Test durch eine Nachbildung ersetzt.</summary>
+/// <summary>Zugriff auf den INCLUDIS-Server; im Test durch eine Nachbildung ersetzt.</summary>
 public interface ITarget
 {
-    string Name { get; }
-
     Task<IReadOnlyList<Machine>> MachinesAsync(CancellationToken ct);
 
     Task<IReadOnlyList<ProductionOrder>> OrdersAsync(string? machine, OrderStatus? status, CancellationToken ct);
@@ -66,9 +64,6 @@ public interface ITarget
     Task<ActionResult> TransitionAsync(Guid orderId, OrderStatus status, Guid? reasonId, string? personnelNumber, CancellationToken ct);
 
     Task<ActionResult> AssignStopAsync(string machine, DateTimeOffset start, DateTimeOffset end, Guid reasonId, string? personnelNumber, CancellationToken ct);
-
-    /// <summary>Kennzahlen je Schicht als JSON (für den Vergleich).</summary>
-    Task<JsonArray> ShiftKpisAsync(string machine, DateTimeOffset from, DateTimeOffset to, CancellationToken ct);
 }
 
 /// <summary>INCLUDIS-Server über die REST-API mit API-Schlüssel.</summary>
@@ -77,16 +72,13 @@ public sealed class ApiTarget : ITarget, IDisposable
     private static readonly JsonSerializerOptions Json = IncludisJson.Options;
     private readonly HttpClient _http;
 
-    public ApiTarget(SimTarget target, TimeSpan timeout, HttpMessageHandler? handler = null)
+    public ApiTarget(SimServer target, TimeSpan timeout, HttpMessageHandler? handler = null)
     {
-        Name = target.Name;
         _http = handler is null ? new HttpClient() : new HttpClient(handler);
         _http.BaseAddress = new Uri(target.Url.TrimEnd('/') + "/");
         _http.Timeout = timeout;
         _http.DefaultRequestHeaders.Add("X-Api-Key", target.ApiKey);
     }
-
-    public string Name { get; }
 
     public async Task<IReadOnlyList<Machine>> MachinesAsync(CancellationToken ct) => await GetAsync<List<Machine>>("api/machines", ct) ?? [];
 
@@ -134,7 +126,7 @@ public sealed class ApiTarget : ITarget, IDisposable
         using var response = await _http.PostAsJsonAsync("api/signals", body, Json, ct);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            throw new InvalidOperationException($"Maschine {machine} ist in {Name} nicht angelegt.");
+            throw new InvalidOperationException($"Maschine {machine} ist im Server nicht angelegt.");
         }
 
         response.EnsureSuccessStatusCode();
@@ -166,9 +158,6 @@ public sealed class ApiTarget : ITarget, IDisposable
         using var response = await _http.PostAsJsonAsync($"api/machines/{Esc(machine)}/stops", body, Json, ct);
         return await ResultAsync(response, ct);
     }
-
-    public async Task<JsonArray> ShiftKpisAsync(string machine, DateTimeOffset from, DateTimeOffset to, CancellationToken ct) =>
-        await GetAsync<JsonArray>($"api/machines/{Esc(machine)}/kpi/shifts?from={Time(from)}&to={Time(to)}", ct) ?? [];
 
     private async Task<OrderStatus?> StatusOfAsync(Guid orderId, CancellationToken ct)
     {

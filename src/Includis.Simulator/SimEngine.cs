@@ -5,8 +5,8 @@ using Includis.Core.Domain;
 namespace Includis.Simulator;
 
 /// <summary>
-/// Ablaufsteuerung: Takt von 1 s, je Maschine Lebenszyklus (kein Auftrag → Rüsten → Produktion → Pause → …), Signale an
-/// alle Ziele, Gründe nachbuchen, Zusammenfassung und Vergleich. Der Simulator rechnet nichts aus, was INCLUDIS rechnen soll
+/// Ablaufsteuerung des Demosystems: Takt von 1 s, je Maschine Lebenszyklus (kein Auftrag → Rüsten → Produktion → Pause → …),
+/// Signale an den Server, Gründe nachbuchen, Zusammenfassung. Der Simulator rechnet nichts aus, was INCLUDIS rechnen soll
 /// (keine Stillstandserkennung, keine Kennzahlen); er liefert nur Rohdaten und Werkerbuchungen.
 /// </summary>
 public sealed class SimEngine(SimContext sim)
@@ -15,10 +15,9 @@ public sealed class SimEngine(SimContext sim)
 
     private readonly OrderPlanner _planner = new(sim);
     private readonly ReasonBooker _booker = new(sim);
-    private readonly Comparer _comparer = new(sim);
     private readonly ConcurrentDictionary<string, Task> _actions = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Task> _bookings = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, SemaphoreSlim> _send = [];
+    private readonly SemaphoreSlim _send = new(1, 1);
     private readonly ConcurrentDictionary<string, Lock> _locks = new(StringComparer.OrdinalIgnoreCase);
 
     // Auftragsauswahl und Rüsten nacheinander: zwei Maschinen dürfen nicht gleichzeitig dasselbe freie Werkzeug wählen.
@@ -28,13 +27,13 @@ public sealed class SimEngine(SimContext sim)
 
     private SimOptions O => sim.Options;
 
+    private ServerContext Server => sim.Server;
+
     public SimContext Context => sim;
 
     public OrderPlanner Planner => _planner;
 
     public ReasonBooker Booker => _booker;
-
-    public Comparer Comparer => _comparer;
 
     /// <summary>Stammdaten laden, Maschinen wählen, Statistik bilden, Zustand beim Programmstart übernehmen.</summary>
     public async Task InitializeAsync(CancellationToken ct)
@@ -42,20 +41,15 @@ public sealed class SimEngine(SimContext sim)
         var now = sim.Now;
         sim.SimStart = now;
         _nextSummary = now.AddMinutes(O.SummaryMinutes);
-        foreach (var t in sim.Targets)
-        {
-            await t.LoadMasterDataAsync(ct);
-            _send[t.Name] = new SemaphoreSlim(1, 1);
-        }
-
+        await Server.LoadMasterDataAsync(ct);
         sim.State.Load();
-        sim.Log.Write(LogArea.Start, $"Ziele: {string.Join(", ", sim.Targets.Select(t => $"{t.Name} ({t.Machines.Count} Arbeitsplätze, {t.Tools.Count} Werkzeuge, {t.Articles.Count} Artikel)"))}; Seed {O.Seed}{(O.DryRun ? "; NUR PROTOKOLLIEREN" : string.Empty)}");
+        sim.Log.Write(LogArea.Start, $"Server {O.Server.Url}: {Server.Machines.Count} Arbeitsplätze, {Server.Tools.Count} Werkzeuge, {Server.Articles.Count} Artikel; Seed {O.Seed}{(O.DryRun ? "; NUR PROTOKOLLIEREN" : string.Empty)}");
 
         foreach (var number in SelectMachines())
         {
             var machine = new MachineSim(number, sim.Random, O);
             sim.Machines[number] = machine;
-            var history = await sim.Primary.Api.StopsAsync(number, now.AddDays(-Math.Max(O.Downtime.StatisticDays, O.Reasons.WeightDays)), now, ct);
+            var history = await Server.Api.StopsAsync(number, now.AddDays(-Math.Max(O.Downtime.StatisticDays, O.Reasons.WeightDays)), now, ct);
             machine.Profile = StopStatistics.Vary(StopStatistics.Profile(history, now, O.Downtime), sim.Random, O.Downtime);
             _booker.Learn(history, now);
             await InitMachineAsync(machine, ct);
@@ -64,28 +58,27 @@ public sealed class SimEngine(SimContext sim)
         sim.Log.Write(LogArea.Start, $"{sim.Machines.Count} Maschinen simuliert: {string.Join(", ", sim.Machines.Values.OrderBy(m => m.Number, StringComparer.OrdinalIgnoreCase).Select(m => $"{m.Number} {m.Phase}{(m.Order is null ? string.Empty : " " + m.Order.Key)}"))}");
     }
 
-    /// <summary>Nur Maschinen (keine Handarbeitsplätze), ohne echte Signalquelle, in allen Zielen vorhanden; optional feste Liste.</summary>
+    /// <summary>Nur Maschinen (keine Handarbeitsplätze) ohne echte Signalquelle; optional feste Liste.</summary>
     public IReadOnlyList<string> SelectMachines()
     {
         var result = new List<string>();
-        foreach (var m in sim.Primary.Machines.Values.OrderBy(m => m.Number, StringComparer.OrdinalIgnoreCase))
+        foreach (var m in Server.Machines.Values.OrderBy(m => m.Number, StringComparer.OrdinalIgnoreCase))
         {
             if (O.Machines.Count > 0 && !O.Machines.Contains(m.Number, StringComparer.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            string? skip = m.Kind != WorkplaceKind.Machine ? "Handarbeitsplatz"
+            var skip = m.Kind != WorkplaceKind.Machine ? "Handarbeitsplatz"
                 : O.SkipMachinesWithSignalSource && !string.IsNullOrWhiteSpace(m.SignalSource) && !m.SignalSource.StartsWith("sim", StringComparison.OrdinalIgnoreCase) ? $"echte Signalquelle {m.SignalSource}"
-                : sim.Targets.FirstOrDefault(t => !t.Machines.ContainsKey(m.Number)) is { } missing ? $"fehlt in {missing.Name}"
                 : null;
             if (skip is null)
             {
                 result.Add(m.Number);
             }
-            else if (O.Machines.Count > 0 || skip.StartsWith("fehlt", StringComparison.Ordinal))
+            else if (O.Machines.Count > 0 || m.Kind == WorkplaceKind.Machine)
             {
-                sim.Log.Write(skip.StartsWith("fehlt", StringComparison.Ordinal) ? LogArea.Abweichung : LogArea.Start, $"{m.Number} wird nicht simuliert: {skip}");
+                sim.Log.Write(LogArea.Start, $"{m.Number} wird nicht simuliert: {skip}");
             }
         }
 
@@ -95,19 +88,10 @@ public sealed class SimEngine(SimContext sim)
     private async Task InitMachineAsync(MachineSim m, CancellationToken ct)
     {
         var now = sim.Now;
-        var status = await sim.Primary.Api.StatusAsync(m.Number, ct);
+        var status = await Server.Api.StatusAsync(m.Number, ct);
         var number = status?["order"]?.GetValue<string>();
-        foreach (var other in sim.Targets.Skip(1))
-        {
-            var theirs = (await other.Api.StatusAsync(m.Number, ct))?["order"]?.GetValue<string>();
-            if (theirs != number)
-            {
-                sim.Log.Write(LogArea.Abweichung, $"{m.Number}: beim Start aktiver Auftrag {sim.Primary.Name}={number ?? "–"}, {other.Name}={theirs ?? "–"}");
-            }
-        }
-
         var order = number is null ? null
-            : (await sim.Primary.OrdersAsync(m.Number, ct, 0)).Where(o => o.Number == number && Active.Contains(o.Status)).OrderBy(o => o.Operation).FirstOrDefault();
+            : (await Server.OrdersAsync(m.Number, ct, 0)).Where(o => o.Number == number && Active.Contains(o.Status)).OrderBy(o => o.Operation).FirstOrDefault();
         if (order is null)
         {
             m.Phase = Phase.NoOrder;
@@ -120,11 +104,10 @@ public sealed class SimEngine(SimContext sim)
             return;
         }
 
-        var setup = await sim.Primary.SetupAsync(m.Number, ct, 0);
+        var setup = await Server.SetupAsync(m.Number, ct, 0);
         var simOrder = ToSim(order, setup);
         var state = sim.State.Get(m.Number, simOrder.Key);
         sim.SimTools[m.Number] = [.. _planner.ToolNumbers(order)];
-        sim.Touch(m.Number, order);
         switch (order.Status)
         {
             case OrderStatus.Production:
@@ -136,7 +119,7 @@ public sealed class SimEngine(SimContext sim)
                 }
 
                 long strokes = 0;
-                if ((await sim.Primary.Api.OrderKpiAsync(order.Id, ct))?["quantities"]?["produced"]?.GetValue<long>() is { } produced)
+                if ((await Server.Api.OrderKpiAsync(order.Id, ct))?["quantities"]?["produced"]?.GetValue<long>() is { } produced)
                 {
                     strokes = produced / Math.Max(1, simOrder.Cavities);
                 }
@@ -297,7 +280,7 @@ public sealed class SimEngine(SimContext sim)
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                sim.Log.Write(LogArea.Auftrag, $"{key}: Fehler {ex.GetType().Name}: {ex.Message}");
+                sim.Log.Write(LogArea.Warnung, $"{key}: Fehler {ex.GetType().Name}: {ex.Message}");
             }
             finally
             {
@@ -335,13 +318,13 @@ public sealed class SimEngine(SimContext sim)
         }
 
         await FlushAsync(m.Number, ct);
-        var results = await Transition(m.Number, order, OrderStatus.Setup, O.Orders.SetupReasonCode, ct);
-        sim.Log.Write(LogArea.Auftrag, $"{m.Number}: Rüsten {Key(order)}: {Targets.Describe(sim, results)}");
-        Targets.CheckSame(sim, $"{m.Number}: Rüsten {Key(order)}", results);
+        var reason = O.Orders.SetupReasonCode is { } code ? Server.ReasonByCode(code)?.Id : null;
+        var result = await Server.RunAsync(sim, () => Server.Api.TransitionAsync(order.Id, OrderStatus.Setup, reason, O.PersonnelNumber, ct));
         Invalidate(m.Number);
         now = sim.Now;
-        if (!results[0].Ok)
+        if (!result.Ok)
         {
+            sim.Log.Write(LogArea.Warnung, $"{m.Number}: Rüsten {Key(order)} gescheitert: {result.Message}");
             sim.SkippedOrders[OrderPlanner.Key(m.Number, order)] = 0;
             m.Phase = Phase.NoOrder;
             m.PhaseUntil = now.AddMinutes(O.Orders.RetrySearchMinutes);
@@ -349,15 +332,14 @@ public sealed class SimEngine(SimContext sim)
         }
 
         Interlocked.Increment(ref sim.Setups);
-        sim.Touch(m.Number, order);
         sim.SimTools[m.Number] = [.. _planner.ToolNumbers(order)];
-        var setup = O.DryRun ? null : await sim.Primary.SetupAsync(m.Number, ct, 0);
+        var setup = O.DryRun ? null : await Server.SetupAsync(m.Number, ct, 0);
         m.Order = ToSim(order, setup);
         m.Phase = Phase.Setup;
         var duration = SetupDuration(order);
         m.PhaseUntil = now.Add(duration);
         sim.State.Set(m.Number, new StateStore.MachineState(m.Order.Key, null, null, m.PhaseUntil));
-        sim.Log.Write(LogArea.Auftrag, $"{m.Number}: Rüstdauer {duration.TotalMinutes:0.#} min, Start um {m.PhaseUntil.ToLocalTime():HH:mm:ss}");
+        sim.Log.Write(LogArea.Auftrag, $"{m.Number}: Rüsten {Key(order)}, Rüstdauer {duration.TotalMinutes:0.#} min, Start um {m.PhaseUntil.ToLocalTime():HH:mm:ss}");
     }
 
     /// <summary>Nach der Rüstdauer starten; die Maschine steht danach noch 120 … 280 s (Anlauf).</summary>
@@ -365,13 +347,12 @@ public sealed class SimEngine(SimContext sim)
     {
         var order = m.Order!;
         await FlushAsync(m.Number, ct);
-        var results = await Transition(m.Number, order, OrderStatus.Production, null, ct);
-        sim.Log.Write(LogArea.Auftrag, $"{m.Number}: Starten {order.Key}: {Targets.Describe(sim, results)}");
-        Targets.CheckSame(sim, $"{m.Number}: Starten {order.Key}", results);
+        var result = await TransitionAsync(m.Number, order, OrderStatus.Production, ct);
         Invalidate(m.Number);
         var now = sim.Now;
-        if (!results[0].Ok)
+        if (!result.Ok)
         {
+            sim.Log.Write(LogArea.Warnung, $"{m.Number}: Starten {order.Key} gescheitert: {result.Message}; neuer Versuch in {O.Orders.RetryStartMinutes} min");
             m.PhaseUntil = now.AddMinutes(O.Orders.RetryStartMinutes);
             return;
         }
@@ -383,6 +364,7 @@ public sealed class SimEngine(SimContext sim)
         }
 
         sim.State.Set(m.Number, new StateStore.MachineState(order.Key, now, m.PlannedEnd, null));
+        sim.Log.Write(LogArea.Auftrag, $"{m.Number}: Starten {order.Key}, geplantes Ende {m.PlannedEnd?.ToLocalTime():dd.MM. HH:mm}");
         await FlushAsync(m.Number, ct);
     }
 
@@ -391,18 +373,18 @@ public sealed class SimEngine(SimContext sim)
     {
         var order = m.Order!;
         await FlushAsync(m.Number, ct);
-        var results = await Transition(m.Number, order, OrderStatus.Finished, null, ct);
-        sim.Log.Write(LogArea.Auftrag, $"{m.Number}: Beenden {order.Key} nach {m.Strokes ?? 0} Hüben ({(m.Strokes ?? 0) * order.Cavities} Teile, Soll {order.TargetQuantity}): {Targets.Describe(sim, results)}");
-        Targets.CheckSame(sim, $"{m.Number}: Beenden {order.Key}", results);
+        var result = await TransitionAsync(m.Number, order, OrderStatus.Finished, ct);
         Invalidate(m.Number);
         var now = sim.Now;
-        if (!results[0].Ok)
+        if (!result.Ok)
         {
+            sim.Log.Write(LogArea.Warnung, $"{m.Number}: Beenden {order.Key} gescheitert: {result.Message}; neuer Versuch in {O.Orders.RetryFinishMinutes} min");
             m.FinishRetryAt = now.AddMinutes(O.Orders.RetryFinishMinutes);
             return;
         }
 
         Interlocked.Increment(ref sim.Finishes);
+        sim.Log.Write(LogArea.Auftrag, $"{m.Number}: Beenden {order.Key} nach {m.Strokes ?? 0} Hüben ({(m.Strokes ?? 0) * order.Cavities} Teile, Soll {order.TargetQuantity})");
         m.Phase = Phase.Pause;
         m.Order = null;
         m.PhaseUntil = now.AddMinutes(sim.Random.Uniform(O.Orders.PauseMinMinutes, O.Orders.PauseMaxMinutes));
@@ -410,33 +392,19 @@ public sealed class SimEngine(SimContext sim)
         sim.State.Set(m.Number, null);
     }
 
-    private Task<IReadOnlyList<ActionResult>> Transition(string machine, ProductionOrder order, OrderStatus status, string? reasonCode, CancellationToken ct) =>
-        Transition(machine, order.Number, order.Operation, status, reasonCode, ct);
-
-    private Task<IReadOnlyList<ActionResult>> Transition(string machine, SimOrder order, OrderStatus status, string? reasonCode, CancellationToken ct) =>
-        Transition(machine, order.Number, order.Operation, status, reasonCode, ct);
-
-    /// <summary>Derselbe Befehl gleichzeitig an alle Ziele; jedes antwortet mit Ergebnis und Auftragsstatus danach.</summary>
-    private Task<IReadOnlyList<ActionResult>> Transition(string machine, string number, string? operation, OrderStatus status, string? reasonCode, CancellationToken ct) =>
-        sim.Targets.ForAllAsync(sim, async t =>
+    private Task<ActionResult> TransitionAsync(string machine, SimOrder order, OrderStatus status, CancellationToken ct) =>
+        Server.RunAsync(sim, async () =>
         {
-            var order = await t.FindOrderAsync(machine, number, operation, ct, fresh: true);
-            if (order is null)
-            {
-                return new ActionResult(false, "Auftrag fehlt");
-            }
-
-            Guid? reason = reasonCode is null ? null : t.ReasonByCode(reasonCode)?.Id;
-            return await t.Api.TransitionAsync(order.Id, status, reason, O.PersonnelNumber, ct);
+            var found = await Server.FindOrderAsync(machine, order.Number, order.Operation, ct, fresh: true);
+            return found is null
+                ? new ActionResult(false, "Auftrag nicht gefunden")
+                : await Server.Api.TransitionAsync(found.Id, status, null, O.PersonnelNumber, ct);
         });
 
     private void Invalidate(string machine)
     {
-        foreach (var t in sim.Targets)
-        {
-            t.InvalidateOrders(machine);
-            t.InvalidateSetup(machine);
-        }
+        Server.InvalidateOrders(machine);
+        Server.InvalidateSetup(machine);
     }
 
     /// <summary>Rüstdauer = Sollrüstzeit × 0,8 … 1,5; ohne Sollrüstzeit 30 min.</summary>
@@ -460,8 +428,8 @@ public sealed class SimEngine(SimContext sim)
     // ── Signale ─────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Gesammelte Signale an alle Ziele senden (alle oder nur eine Maschine). Ist ein Ziel nicht erreichbar, bleiben die
-    /// Signale in dessen Warteschlange und werden in Reihenfolge nachgeliefert.
+    /// Gesammelte Signale an den Server senden (alle oder nur eine Maschine). Ist er nicht erreichbar, bleiben die Signale
+    /// in der Warteschlange und werden in Reihenfolge nachgeliefert.
     /// </summary>
     public async Task FlushAsync(string? onlyMachine, CancellationToken ct)
     {
@@ -490,38 +458,32 @@ public sealed class SimEngine(SimContext sim)
                 continue;
             }
 
-            foreach (var t in sim.Targets)
+            lock (Server.Queue)
             {
-                lock (t.Queue)
+                if (!Server.Queue.TryGetValue(m.Number, out var q))
                 {
-                    if (!t.Queue.TryGetValue(m.Number, out var q))
-                    {
-                        t.Queue[m.Number] = q = [];
-                    }
-
-                    q.AddRange(batch);
+                    Server.Queue[m.Number] = q = [];
                 }
+
+                q.AddRange(batch);
             }
         }
 
-        if (O.DryRun)
+        if (!O.DryRun)
         {
-            return;
+            await SendAsync(onlyMachine, ct);
         }
-
-        await Task.WhenAll(sim.Targets.Select(t => SendAsync(t, onlyMachine, ct)));
     }
 
-    private async Task SendAsync(TargetContext t, string? onlyMachine, CancellationToken ct)
+    private async Task SendAsync(string? onlyMachine, CancellationToken ct)
     {
-        var gate = _send[t.Name];
-        await gate.WaitAsync(ct);
+        await _send.WaitAsync(ct);
         try
         {
             List<(string Machine, List<SimSignal> Signals)> work;
-            lock (t.Queue)
+            lock (Server.Queue)
             {
-                work = [.. t.Queue.Where(q => q.Value.Count > 0 && (onlyMachine is null || string.Equals(q.Key, onlyMachine, StringComparison.OrdinalIgnoreCase)))
+                work = [.. Server.Queue.Where(q => q.Value.Count > 0 && (onlyMachine is null || string.Equals(q.Key, onlyMachine, StringComparison.OrdinalIgnoreCase)))
                     .Select(q => (q.Key, q.Value.ToList()))];
             }
 
@@ -531,43 +493,43 @@ public sealed class SimEngine(SimContext sim)
                 {
                     foreach (var chunk in signals.Chunk(5000))
                     {
-                        await t.Api.SendSignalsAsync(machine, chunk, ct);
+                        await Server.Api.SendSignalsAsync(machine, chunk, ct);
                     }
 
-                    lock (t.Queue)
+                    lock (Server.Queue)
                     {
-                        t.Queue[machine].RemoveRange(0, signals.Count);
+                        Server.Queue[machine].RemoveRange(0, signals.Count);
                     }
 
-                    if (!t.Reachable)
+                    if (!Server.Reachable)
                     {
-                        t.Reachable = true;
-                        sim.Log.Write(LogArea.Signal, $"{t.Name} wieder erreichbar, gepufferte Signale nachgeliefert");
+                        Server.Reachable = true;
+                        sim.Log.Write(LogArea.Signal, "Server wieder erreichbar, gepufferte Signale nachgeliefert");
                     }
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
                 {
-                    if (t.Reachable)
+                    if (Server.Reachable)
                     {
-                        t.Reachable = false;
-                        sim.Log.Write(LogArea.Abweichung, $"{t.Name} nicht erreichbar ({ex.Message}); Signale werden gepuffert");
+                        Server.Reachable = false;
+                        sim.Log.Write(LogArea.Warnung, $"Server nicht erreichbar ({ex.Message}); Signale werden gepuffert");
                     }
 
                     return;
                 }
                 catch (InvalidOperationException ex)
                 {
-                    sim.Log.Write(LogArea.Abweichung, ex.Message);
-                    lock (t.Queue)
+                    sim.Log.Write(LogArea.Warnung, ex.Message);
+                    lock (Server.Queue)
                     {
-                        t.Queue[machine].Clear();
+                        Server.Queue[machine].Clear();
                     }
                 }
             }
         }
         finally
         {
-            gate.Release();
+            _send.Release();
         }
     }
 
@@ -585,14 +547,14 @@ public sealed class SimEngine(SimContext sim)
         }
     }
 
-    // ── Zusammenfassung und Vergleich ───────────────────────────────────
+    // ── Zusammenfassung ─────────────────────────────────────────────────
 
     public async Task SummaryAsync(CancellationToken ct)
     {
         var phases = sim.Machines.Values.GroupBy(m => m.Phase).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}");
         var text = new StringBuilder();
         text.Append($"seit {sim.SimStart.ToLocalTime():dd.MM. HH:mm}: {sim.Machines.Values.Sum(m => m.TotalStrokes)} Hübe, {sim.Machines.Values.Sum(m => m.Toggles)} Läuft-Wechsel, ");
-        text.Append($"gerüstet {sim.Setups}, gestartet {sim.Starts}, beendet {sim.Finishes}, angelegt {sim.Created}, Gründe {sim.ReasonsBooked}, Abweichungen {sim.Log.Deviations}; ");
+        text.Append($"gerüstet {sim.Setups}, gestartet {sim.Starts}, beendet {sim.Finishes}, angelegt {sim.Created}, Gründe {sim.ReasonsBooked}, Warnungen {sim.Log.Warnings}; ");
         text.Append($"Phasen: {string.Join(", ", phases)}");
         sim.Log.Write(LogArea.Zusammenfassung, text.ToString());
 
@@ -601,100 +563,67 @@ public sealed class SimEngine(SimContext sim)
             return;
         }
 
-        var counts = new List<(string Target, int Running, int WithOrder, int Stops)>();
-        foreach (var t in sim.Targets)
+        int running = 0, withOrder = 0, stops = 0;
+        try
         {
-            int running = 0, withOrder = 0, stops = 0;
-            try
+            foreach (var machine in sim.Machines.Keys)
             {
-                foreach (var machine in sim.Machines.Keys)
-                {
-                    var status = await t.Api.StatusAsync(machine, ct);
-                    running += status?["running"]?.GetValue<bool>() == true ? 1 : 0;
-                    withOrder += status?["order"] is not null ? 1 : 0;
-                    stops += (await t.Api.StopsAsync(machine, sim.SimStart, sim.Now, ct)).Count;
-                }
+                var status = await Server.Api.StatusAsync(machine, ct);
+                running += status?["running"]?.GetValue<bool>() == true ? 1 : 0;
+                withOrder += status?["order"] is not null ? 1 : 0;
+                stops += (await Server.Api.StopsAsync(machine, sim.SimStart, sim.Now, ct)).Count;
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-            {
-                sim.Log.Write(LogArea.Zusammenfassung, $"{t.Name} nicht lesbar: {ex.Message}");
-                continue;
-            }
-
-            counts.Add((t.Name, running, withOrder, stops));
-            sim.Log.Write(LogArea.Zusammenfassung, $"{t.Name}: {running} laufen, {withOrder} mit Auftrag, {stops} Stillstände seit Simulationsbeginn");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            sim.Log.Write(LogArea.Zusammenfassung, $"Server nicht lesbar: {ex.Message}");
+            return;
         }
 
-        if (counts.Count > 1 && counts.Any(c => c.WithOrder != counts[0].WithOrder || c.Stops != counts[0].Stops))
-        {
-            sim.Log.Write(LogArea.Abweichung, $"Zusammenfassung: {string.Join(", ", counts.Select(c => $"{c.Target} {c.WithOrder} mit Auftrag/{c.Stops} Stillstände"))}");
-        }
-
-        await _comparer.RunAsync(ct);
+        sim.Log.Write(LogArea.Zusammenfassung, $"Server: {running} laufen, {withOrder} mit Auftrag, {stops} Stillstände seit Simulationsbeginn");
     }
 
     // ── Prüfen (nur lesend) ─────────────────────────────────────────────
 
-    /// <summary>Verbindungen, Stammdaten je Ziel, gewählte Maschinen, Signale, Stillstandsstatistik und Gründe – ohne zu schreiben.</summary>
+    /// <summary>Verbindung, Stammdaten, gewählte Maschinen, Stillstandsstatistik und Gründe – ohne zu schreiben.</summary>
     public async Task CheckAsync(CancellationToken ct)
     {
         var now = sim.Now;
-        foreach (var t in sim.Targets)
+        try
         {
-            try
-            {
-                await t.LoadMasterDataAsync(ct);
-                var orders = await t.Api.OrdersAsync(null, null, ct);
-                sim.Log.Write(LogArea.Start, $"{t.Name}: erreichbar; {t.Machines.Count} Arbeitsplätze ({t.Machines.Values.Count(m => m.Kind == WorkplaceKind.Machine)} Maschinen), {t.Tools.Count} Werkzeuge, {t.Articles.Count} Artikel, {t.Reasons.Count} Stillstandsgründe, {orders.Count} Aufträge ({orders.Count(o => o.Status == OrderStatus.Created)} geplant, {orders.Count(o => Active.Contains(o.Status))} aktiv)");
-                var duplicates = t.Tools.GroupBy(x => (x.PlantId, x.Number)).Where(g => g.Count() > 1).Select(g => g.Key.Number).ToList();
-                if (duplicates.Count > 0)
-                {
-                    sim.Log.Write(LogArea.Start, $"{t.Name}: doppelte Werkzeugnummern (werden nicht gewählt): {string.Join(", ", duplicates)}");
-                }
-
-                if (t.Reasons.FirstOrDefault(r => r.IsUnbookedDefault) is null)
-                {
-                    sim.Log.Write(LogArea.Start, $"{t.Name}: kein Standardgrund für ungebuchte Stillstände; nachgebucht werden Stillstände ohne Grund");
-                }
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
-            {
-                sim.Log.Write(LogArea.Abweichung, $"{t.Name}: nicht erreichbar oder Fehler: {ex.Message}");
-                return;
-            }
+            await Server.LoadMasterDataAsync(ct);
+            var orders = await Server.Api.OrdersAsync(null, null, ct);
+            sim.Log.Write(LogArea.Start, $"Server {O.Server.Url} erreichbar; {Server.Machines.Count} Arbeitsplätze ({Server.Machines.Values.Count(m => m.Kind == WorkplaceKind.Machine)} Maschinen), {Server.Tools.Count} Werkzeuge, {Server.Articles.Count} Artikel, {Server.Reasons.Count} Stillstandsgründe, {orders.Count} Aufträge ({orders.Count(o => o.Status == OrderStatus.Created)} geplant, {orders.Count(o => Active.Contains(o.Status))} aktiv)");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            sim.Log.Write(LogArea.Warnung, $"Server {O.Server.Url} nicht erreichbar oder Fehler: {ex.Message}");
+            return;
         }
 
-        if (sim.Targets.Count > 1)
+        var duplicates = Server.Tools.GroupBy(x => (x.PlantId, x.Number)).Where(g => g.Count() > 1).Select(g => g.Key.Number).ToList();
+        if (duplicates.Count > 0)
         {
-            var a = sim.Primary;
-            foreach (var b in sim.Targets.Skip(1))
-            {
-                var onlyA = a.Machines.Keys.Except(b.Machines.Keys, StringComparer.OrdinalIgnoreCase).ToList();
-                var onlyB = b.Machines.Keys.Except(a.Machines.Keys, StringComparer.OrdinalIgnoreCase).ToList();
-                if (onlyA.Count + onlyB.Count > 0 || a.Tools.Count != b.Tools.Count || a.Articles.Count != b.Articles.Count)
-                {
-                    sim.Log.Write(LogArea.Abweichung, $"Stammdaten {a.Name}/{b.Name} verschieden: Maschinen nur in {a.Name}: {string.Join(",", onlyA)}; nur in {b.Name}: {string.Join(",", onlyB)}; Werkzeuge {a.Tools.Count}/{b.Tools.Count}; Artikel {a.Articles.Count}/{b.Articles.Count}");
-                }
-                else
-                {
-                    sim.Log.Write(LogArea.Start, $"Stammdaten {a.Name}/{b.Name}: gleiche Anzahl Maschinen, Werkzeuge, Artikel");
-                }
-            }
+            sim.Log.Write(LogArea.Start, $"Doppelte Werkzeugnummern (werden nicht gewählt): {string.Join(", ", duplicates)}");
+        }
+
+        if (Server.Reasons.FirstOrDefault(r => r.IsUnbookedDefault) is null)
+        {
+            sim.Log.Write(LogArea.Start, "Kein Standardgrund für ungebuchte Stillstände; nachgebucht werden Stillstände ohne Grund");
         }
 
         var machines = SelectMachines();
         sim.Log.Write(LogArea.Start, $"{machines.Count} Maschinen würden simuliert");
         foreach (var number in machines)
         {
-            var history = await sim.Primary.Api.StopsAsync(number, now.AddDays(-Math.Max(O.Downtime.StatisticDays, O.Reasons.WeightDays)), now, ct);
+            var history = await Server.Api.StopsAsync(number, now.AddDays(-Math.Max(O.Downtime.StatisticDays, O.Reasons.WeightDays)), now, ct);
             _booker.Learn(history, now);
             var p = StopStatistics.Profile(history, now, O.Downtime);
-            var status = await sim.Primary.Api.StatusAsync(number, ct);
-            var planned = (await sim.Primary.OrdersAsync(number, ct)).Count(o => o.Status == OrderStatus.Created);
-            var lastSignal = status?["since"]?.ToString();
+            var status = await Server.Api.StatusAsync(number, ct);
+            var planned = (await Server.OrdersAsync(number, ct)).Count(o => o.Status == OrderStatus.Created);
             sim.Log.Write(LogArea.Start,
                 $"{number}: {(p.FromHistory ? $"{p.Samples} Stillstände in {O.Downtime.StatisticDays} Tagen → {p.StopsPerDay:0.#}/Tag, Median {p.MedianMinutes:0.#} min" : $"zu wenige Stillstände ({p.Samples}) → Standard {p.StopsPerDay}/Tag, {p.MedianMinutes} min")}; " +
-                $"mittlere Laufzeit {p.MeanRunSeconds(O.Downtime) / 60:0} min; Auftrag {status?["order"] ?? "–"} ({status?["orderStatus"] ?? "–"}); {planned} geplant; letzter Läuft-Wechsel {lastSignal ?? "nie"}");
+                $"mittlere Laufzeit {p.MeanRunSeconds(O.Downtime) / 60:0} min; Auftrag {status?["order"] ?? "–"} ({status?["orderStatus"] ?? "–"}); {planned} geplant; letzter Läuft-Wechsel {status?["since"]?.ToString() ?? "nie"}");
         }
 
         var weights = _booker.Weights.OrderByDescending(w => w.Value).Take(8).Select(w => $"{w.Key} {w.Value:0}");

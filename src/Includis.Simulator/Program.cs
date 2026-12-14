@@ -1,7 +1,7 @@
 using Includis.Simulator;
 using Microsoft.Extensions.Options;
 
-// INCLSim für INCLUDIS 10.1: ersetzt Maschinen und Werker. Aufruf:
+// INCLSim für INCLUDIS 10.1: Demosystem, ersetzt Maschinen und Werker eines INCLUDIS-Servers. Aufruf:
 //   inclsim                 Simulation (Einstellungen in appsettings.json, Abschnitt „Simulator“)
 //   inclsim pruefen         nur lesend: Verbindungen, Stammdaten, Maschinen, Statistik
 // Einstellungen lassen sich auch auf der Kommandozeile setzen, z. B. --Simulator:DryRun=false.
@@ -12,16 +12,10 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp =>
 {
     var options = sp.GetRequiredService<IOptions<SimOptions>>().Value;
-    if (options.Targets.Count == 0)
-    {
-        options.Targets.Add(new SimTarget());
-    }
-
     var time = sp.GetRequiredService<TimeProvider>();
     var log = new SimLog(options.LogDirectory, sp.GetRequiredService<ILoggerFactory>().CreateLogger("INCLSim"), time);
     var timeout = TimeSpan.FromSeconds(options.Orders.ActionTimeoutSeconds);
-    var targets = options.Targets.Select(t => (ITarget)new ApiTarget(t, timeout)).ToList();
-    return new SimEngine(new SimContext(options, targets, log, time));
+    return new SimEngine(new SimContext(options, new ApiTarget(options.Server, timeout), log, time));
 });
 
 if (check)
@@ -45,7 +39,7 @@ internal sealed class SimWorker(SimEngine engine, IHostApplicationLifetime lifet
         }
         catch (HttpRequestException ex)
         {
-            engine.Context.Log.Write(LogArea.Abweichung, $"Start abgebrochen, Server nicht erreichbar: {ex.Message}");
+            engine.Context.Log.Write(LogArea.Warnung, $"Start abgebrochen, Server nicht erreichbar: {ex.Message}");
             lifetime.StopApplication();
         }
     }

@@ -1,11 +1,8 @@
 namespace Includis.Simulator;
 
-/// <summary>Ein INCLUDIS-Server, in den der Simulator schreibt. Das erste Ziel ist führend (Stammdaten, Statistik, Auswahl).</summary>
-public sealed class SimTarget
+/// <summary>Der INCLUDIS-Server, den der Simulator mit Daten versorgt (Demosystem).</summary>
+public sealed class SimServer
 {
-    /// <summary>Kurzname im Protokoll, z. B. „A“ oder „B“.</summary>
-    public string Name { get; set; } = "A";
-
     public string Url { get; set; } = "http://localhost:5298";
 
     /// <summary>API-Schlüssel (Includis:ApiKeys bzw. WriteApiKeys des Servers).</summary>
@@ -15,14 +12,13 @@ public sealed class SimTarget
 /// <summary>Alle Einstellungen des Simulators (Abschnitt „Simulator“ in appsettings.json).</summary>
 public sealed class SimOptions
 {
-    /// <summary>Ziele; jede Entscheidung wird einmal getroffen und an alle Ziele gesendet. Leer = ein Ziel auf localhost.</summary>
-    public List<SimTarget> Targets { get; set; } = [];
+    public SimServer Server { get; set; } = new();
 
     public int Seed { get; set; } = 20261102;
 
     public double TickSeconds { get; set; } = 1;
 
-    /// <summary>Nur protokollieren: liest, entscheidet und schreibt ins Log, sendet aber nichts an die Server.</summary>
+    /// <summary>Nur protokollieren: liest, entscheidet und schreibt ins Log, sendet aber nichts an den Server.</summary>
     public bool DryRun { get; set; }
 
     /// <summary>Bis zu diesem Zeitpunkt wartet der Simulator.</summary>
@@ -37,6 +33,7 @@ public sealed class SimOptions
     /// </summary>
     public bool SkipMachinesWithSignalSource { get; set; } = true;
 
+    /// <summary>Zusammenfassung im Log alle n Minuten.</summary>
     public int SummaryMinutes { get; set; } = 30;
 
     public string LogDirectory { get; set; } = "logs";
@@ -46,8 +43,8 @@ public sealed class SimOptions
     /// <summary>Personalnummer, mit der gebucht wird (braucht die Tätigkeiten). Leer = als API-Schlüssel ohne Benutzer.</summary>
     public string? PersonnelNumber { get; set; }
 
-    /// <summary>Prozesswert „Temperatur“ und Energiezähler „Energie“ mitsenden.</summary>
-    public bool ProcessData { get; set; }
+    /// <summary>Prozesswert „Temperatur“ und Energiezähler „Energie“ mitsenden (für Prozessdaten- und Energieseiten).</summary>
+    public bool ProcessData { get; set; } = true;
 
     public DowntimeOptions Downtime { get; set; } = new();
 
@@ -57,7 +54,6 @@ public sealed class SimOptions
 
     public ReasonOptions Reasons { get; set; } = new();
 
-    public CompareOptions Compare { get; set; } = new();
 }
 
 /// <summary>Lauf und Stillstand während der Produktion.</summary>
@@ -81,12 +77,14 @@ public sealed class DowntimeOptions
     /// <summary>Einmalige Veränderung der Häufigkeit je Maschine (Standardabweichung, Anteil).</summary>
     public double FrequencySpread { get; set; } = 0.15;
 
-    public double MinRunSeconds { get; set; } = 120;
+    /// <summary>Mindestlaufzeit zwischen zwei Stillständen.</summary>
+    public double MinRunSeconds { get; set; } = 60;
 
     /// <summary>Untergrenze für die mittlere Laufzeit zwischen zwei Stillständen.</summary>
     public double MinMeanRunMinutes { get; set; } = 4;
 
-    public double MinStopSeconds { get; set; } = 120;
+    /// <summary>Mindeststillstand; unter der Kurzstillstand-Schwelle der Maschine (Standard 60 s) entstehen Kurzstillstände.</summary>
+    public double MinStopSeconds { get; set; } = 20;
 
     public double MaxStopMinutes { get; set; } = 240;
 }
@@ -185,32 +183,6 @@ public sealed class ReasonOptions
     /// <summary>Codes, die nie als Grund gewählt werden. Rüsten, Betriebsarten und der Standardgrund sind immer ausgeschlossen.</summary>
     public List<string> ExcludedCodes { get; set; } = [];
 
-    /// <summary>Zeittoleranz beim Suchen der Zeile im zweiten Ziel.</summary>
-    public double ToleranceSeconds { get; set; } = 120;
-
     /// <summary>Gewichtung nach den Gründen der letzten n Tage.</summary>
     public int WeightDays { get; set; } = 90;
-}
-
-/// <summary>Vergleich der Ziele untereinander.</summary>
-public sealed class CompareOptions
-{
-    public bool Enabled { get; set; } = true;
-
-    /// <summary>Zeitpunkte und Dauern gelten bis zu dieser Abweichung als gleich (Uhren der Server, Zeitpunkt der Auftragsbuchung).</summary>
-    public double TimeToleranceSeconds { get; set; } = 120;
-
-    /// <summary>
-    /// Zahlen gelten bis zu dieser relativen Abweichung als gleich. Standard 0,01 %: Kennzahlen (Verfügbarkeit, OEE) erben
-    /// die Millisekunden-Unterschiede der Auftragsbuchungen.
-    /// </summary>
-    public double NumberTolerancePercent { get; set; } = 0.01;
-
-    /// <summary>Nur Werte vergleichen, die sich seit dem letzten Vergleich in allen Zielen nicht geändert haben.</summary>
-    public bool OnlyStable { get; set; } = true;
-
-    public int MaxNewPerRun { get; set; } = 40;
-
-    /// <summary>Feldnamen, die nie verglichen werden (Kleinschreibung egal).</summary>
-    public List<string> IgnoredFields { get; set; } = ["id", "machineId", "plantId", "articleId", "toolId", "orderId", "userId"];
 }

@@ -2,19 +2,14 @@ using Includis.Core.Domain;
 
 namespace Includis.Simulator;
 
-/// <summary>
-/// Ein Ziel mit seinen Stammdaten. Die Ziele haben eigene Ids; zugeordnet wird über Nummern (Maschine, Auftrag + Arbeitsgang,
-/// Werkzeug, Artikel) und Codes (Gründe).
-/// </summary>
-public sealed class TargetContext(ITarget api, TimeProvider time)
+/// <summary>Der Server mit zwischengespeicherten Stammdaten, Aufträgen und Rüstzuständen.</summary>
+public sealed class ServerContext(ITarget api, TimeProvider time)
 {
     private readonly Dictionary<string, (DateTimeOffset Loaded, List<ProductionOrder> Orders)> _orders = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (DateTimeOffset Loaded, MachineSetup? Setup)> _setups = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _lock = new();
 
     public ITarget Api { get; } = api;
-
-    public string Name => Api.Name;
 
     public Dictionary<string, Machine> Machines { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -28,6 +23,29 @@ public sealed class TargetContext(ITarget api, TimeProvider time)
     public Dictionary<string, List<SimSignal>> Queue { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public bool Reachable { get; set; } = true;
+
+    /// <summary>Schreibende Aktion am Server mit Zeitlimit; im Modus „nur protokollieren“ wird nichts gesendet.</summary>
+    public async Task<ActionResult> RunAsync(SimContext sim, Func<Task<ActionResult>> action)
+    {
+        if (sim.Options.DryRun)
+        {
+            return new ActionResult(true, "nur protokolliert");
+        }
+
+        var timeout = TimeSpan.FromSeconds(sim.Options.Orders.ActionTimeoutSeconds);
+        try
+        {
+            return await action().WaitAsync(timeout);
+        }
+        catch (TimeoutException)
+        {
+            return new ActionResult(false, $"Zeitlimit {timeout.TotalSeconds:0} s");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            return new ActionResult(false, ex.Message);
+        }
+    }
 
     public async Task LoadMasterDataAsync(CancellationToken ct)
     {

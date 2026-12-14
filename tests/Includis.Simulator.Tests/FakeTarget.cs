@@ -24,9 +24,8 @@ public sealed class FakeTarget : ITarget
     private readonly TimeProvider _time;
     private readonly Lock _gate = new();
 
-    public FakeTarget(string name, TimeProvider time, int machines = 2, int tools = 1)
+    public FakeTarget(TimeProvider time, int machines = 2, int tools = 1)
     {
-        Name = name;
         _time = time;
         Plant = Guid.NewGuid();
         for (var i = 1; i <= machines; i++)
@@ -47,8 +46,6 @@ public sealed class FakeTarget : ITarget
         ReasonList.Add(new DowntimeReason(Guid.NewGuid(), "ST", "Störung", DowntimeStatus.Unplanned));
         ReasonList.Add(new DowntimeReason(Guid.NewGuid(), "MA", "Material", DowntimeStatus.Unplanned));
     }
-
-    public string Name { get; }
 
     public Guid Plant { get; }
 
@@ -205,7 +202,4 @@ public sealed class FakeTarget : ITarget
             return Task.FromResult(new ActionResult(true, "ok"));
         }
     }
-
-    public Task<JsonArray> ShiftKpisAsync(string machine, DateTimeOffset from, DateTimeOffset to, CancellationToken ct) =>
-        Task.FromResult(new JsonArray());
 }
