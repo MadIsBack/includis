@@ -11,12 +11,14 @@
     <Project Path="src/Includis.EdgeCollector/Includis.EdgeCollector.csproj" />
     <Project Path="src/Includis.Infrastructure/Includis.Infrastructure.csproj" />
     <Project Path="src/Includis.Kpi/Includis.Kpi.csproj" />
+    <Project Path="src/Includis.Simulator/Includis.Simulator.csproj" />
     <Project Path="src/Includis.Web/Includis.Web.csproj" />
     <Project Path="src/Includis.Web.Client/Includis.Web.Client.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Includis.Application.Tests/Includis.Application.Tests.csproj" />
     <Project Path="tests/Includis.Kpi.Tests/Includis.Kpi.Tests.csproj" />
+    <Project Path="tests/Includis.Simulator.Tests/Includis.Simulator.Tests.csproj" />
     <Project Path="tests/Includis.Web.Tests/Includis.Web.Tests.csproj" />
   </Folder>
 </Solution>

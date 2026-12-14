@@ -17,6 +17,7 @@ Webbasiertes Manufacturing Execution System (MES) in C# / .NET 10. Nachfolger vo
 | `src/Includis.Web.Client` | Web-Frontend in Blazor WebAssembly: läuft im Browser, spricht nur über die API (bisher Maschinenübersicht und Laufzeiten) |
 | `src/Includis.Web` | Backend: Web-API, Anmeldung (Cookie und Token), MCP-Server, KI-Chat, Hintergrunddienste; liefert das Web-Frontend aus. Noch nicht umgestellte Seiten laufen übergangsweise als Blazor Server |
 | `src/Includis.EdgeCollector` | Maschinendatenerfassung: Simulator, Modbus TCP (E/A-Gateways), Übertragung an den Server mit Puffer |
+| `src/Includis.Simulator` | INCLSim: Testsimulator für Maschinen und Werker (Signale, Rüsten/Starten/Beenden, SIM-Aufträge, Gründe nachbuchen) über die REST-API, ein oder mehrere Server mit Vergleich; siehe [docs/simulator.md](docs/simulator.md) |
 | `tests/` | Tests für Kennzahlen, Kalender, Fachlogik, Ablage, Berechtigungen, MCP und KI-Assistent |
 
 Kennzahlen: [docs/kennzahlen.md](docs/kennzahlen.md). Oberflächen: [docs/ui-richtlinien.md](docs/ui-richtlinien.md) (ISA-101 für Leitstand und Terminal, Fluent 2 für Büroseiten). Betrieb, API und MCP: [docs/betrieb.md](docs/betrieb.md).
@@ -30,6 +31,8 @@ dotnet build Includis.slnx
 dotnet test Includis.slnx
 dotnet run --project src/Includis.Web
 dotnet run --project src/Includis.EdgeCollector -- --Sink=Backend --Backend:ApiKey=dev-key-bitte-aendern --Simulator:TimeFactor=10
+dotnet run --project src/Includis.Simulator -- pruefen                      # INCLSim, nur lesend
+dotnet run --project src/Includis.Simulator -- --Simulator:DryRun=false     # INCLSim, echter Lauf
 ```
 
 Vorführdaten (fünf Wochen, vier Maschinen): Server einmal mit leerem Datenverzeichnis starten und beenden, dann `python tools/demodaten.py <Datenverzeichnis>` ausführen.
@@ -69,6 +72,7 @@ Im Entwicklungsmodus: Anmeldung `admin` / `admin`, Werkstatt-Terminal mit RFID-C
 | M4: KI-Chat in der Oberfläche (Claude-API, nur lesend) | fertig, ohne Live-Test |
 | M4: MCP schreibend (Stillstandsgrund, Ausschuss, Aufgaben) mit Schreibschlüssel, Freigabe und Bestätigung | fertig |
 | Edge-Collector: Simulator, Modbus TCP, Puffer bei Netzausfall | fertig |
+| INCLSim (Testsimulator aus 8.5 übernommen): Lebenszyklus, Stillstände aus Statistik, SIM-Aufträge, Gründe nachbuchen, A/B-Vergleich | fertig, Ende-zu-Ende gegen zwei Instanzen geprüft |
 | Oberflächentexte Terminal in 6 Sprachen (pl, cs, sv, zh maschinell übersetzt, zu prüfen) | fertig |
 | Datenbank mit EF Core: SQL Server, PostgreSQL; alle Fachtests laufen gegen PostgreSQL und SQLite grün | fertig (Stufe 1: Tabellen + Signale); Ebenen 2/3 (Abschnitte, Schichtkennzahlen), Migrationen, Partitionierung offen; Oracle offen |
 | OPC UA und Siemens S7 im Edge-Collector | offen, braucht NuGet |
