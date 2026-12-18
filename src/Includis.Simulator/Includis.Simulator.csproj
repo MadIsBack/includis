@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <RootNamespace>Includis.Simulator</RootNamespace>
+    <AssemblyName>inclsim</AssemblyName>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Hosting, Logging und Konfiguration aus dem ASP.NET-Core-Shared-Framework (kein NuGet nötig). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Includis.Core\Includis.Core.csproj" />
+    <ProjectReference Include="..\Includis.Contracts\Includis.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Includis.Simulator.Tests" />
+  </ItemGroup>
+
+</Project>
