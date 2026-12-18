@@ -49,13 +49,13 @@ public sealed class TokenHandler(ITokenStore store) : DelegatingHandler
         }
 
         var response = await base.SendAsync(request, ct);
-        if (response.StatusCode != HttpStatusCode.Unauthorized || token is null || request.RequestUri?.AbsolutePath == ApiRoutes.Refresh)
+        if (response.StatusCode != HttpStatusCode.Unauthorized || token is null || request.RequestUri?.AbsolutePath.EndsWith(ApiRoutes.Refresh, StringComparison.Ordinal) == true)
         {
             return response;
         }
 
         // Abgelaufen: einmal erneuern und wiederholen.
-        using var refresh = new HttpRequestMessage(HttpMethod.Post, new Uri(request.RequestUri!, ApiRoutes.Refresh))
+        using var refresh = new HttpRequestMessage(HttpMethod.Post, new Uri(request.RequestUri!, ApiBase(request.RequestUri!) + ApiRoutes.Refresh))
         {
             Content = JsonContent.Create(new RefreshRequest(token.RefreshToken), options: IncludisJson.Options),
         };
@@ -72,6 +72,14 @@ public sealed class TokenHandler(ITokenStore store) : DelegatingHandler
         using var retry = await Clone(request);
         retry.Headers.Authorization = new AuthenticationHeaderValue("Bearer", fresh!.AccessToken);
         return await base.SendAsync(retry, ct);
+    }
+
+    /// <summary>Pfad vor „/api/“, z. B. „/mdc10“ bei einer IIS-Unteranwendung, sonst leer.</summary>
+    private static string ApiBase(Uri requestUri)
+    {
+        var path = requestUri.AbsolutePath;
+        var index = path.IndexOf("/api/", StringComparison.Ordinal);
+        return index > 0 ? path[..index] : "";
     }
 
     private static async Task<HttpRequestMessage> Clone(HttpRequestMessage request)
@@ -107,7 +115,7 @@ public sealed class IncludisClient(HttpClient http, ITokenStore tokens) : IAuthA
     {
         store ??= new MemoryTokenStore();
         var handler = new TokenHandler(store) { ApiKey = apiKey, InnerHandler = new HttpClientHandler() };
-        return new IncludisClient(new HttpClient(handler) { BaseAddress = baseAddress }, store);
+        return new IncludisClient(new HttpClient(handler) { BaseAddress = WithSlash(baseAddress) }, store);
     }
 
     // Anmeldung
@@ -168,15 +176,23 @@ public sealed class IncludisClient(HttpClient http, ITokenStore tokens) : IAuthA
         return token;
     }
 
+    // Server-Adresse mit abschließendem „/“, damit ein Unterpfad (z. B. https://server/mdc10) erhalten bleibt.
+    private static Uri WithSlash(Uri baseAddress) =>
+        baseAddress.AbsoluteUri.EndsWith('/') ? baseAddress : new Uri(baseAddress.AbsoluteUri + "/");
+
+    // API-Pfade relativ zur Server-Adresse auflösen: „/api/runtime“ unter https://server/mdc10/ wird
+    // https://server/mdc10/api/runtime (IIS-Unteranwendung), nicht https://server/api/runtime.
+    private static string Relative(string path) => path.TrimStart('/');
+
     private async Task<T> Get<T>(string path, CancellationToken ct)
     {
-        using var response = await http.GetAsync(path, ct);
+        using var response = await http.GetAsync(Relative(path), ct);
         return await Read<T>(response, ct);
     }
 
     private async Task<T> Post<T>(string path, object body, CancellationToken ct)
     {
-        using var response = await http.PostAsJsonAsync(path, body, IncludisJson.Options, ct);
+        using var response = await http.PostAsJsonAsync(Relative(path), body, IncludisJson.Options, ct);
         return await Read<T>(response, ct);
     }
 
