@@ -216,18 +216,27 @@ public static class ServiceSetup
             var returnUrl = form["returnUrl"].ToString();
             if (user is null)
             {
-                return Results.Redirect("/anmelden?fehler=1");
+                return Results.Redirect(Local(http, "/anmelden?fehler=1"));
             }
 
             await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, PrincipalFor(user, access));
-            return Results.Redirect(Uri.IsWellFormedUriString(returnUrl, UriKind.Relative) && returnUrl.StartsWith('/') ? returnUrl : "/");
+            return Results.Redirect(Uri.IsWellFormedUriString(returnUrl, UriKind.Relative) && returnUrl.StartsWith('/') && !returnUrl.StartsWith("//") ? Local(http, returnUrl) : Local(http, "/"));
         }).DisableAntiforgery();
 
         app.MapPost("/konto/abmelden", async (HttpContext http) =>
         {
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            return Results.Redirect("/anmelden");
+            return Results.Redirect(Local(http, "/anmelden"));
         }).DisableAntiforgery();
+    }
+
+    /// <summary>Lokale Adresse mit PathBase (IIS-Unteranwendung, z. B. /mdc10); bereits enthaltenen PathBase nicht doppeln.</summary>
+    private static string Local(HttpContext http, string path)
+    {
+        var pathBase = http.Request.PathBase;
+        return !pathBase.HasValue || path.StartsWith(pathBase.Value + "/", StringComparison.OrdinalIgnoreCase) || string.Equals(path, pathBase.Value, StringComparison.OrdinalIgnoreCase)
+            ? path
+            : pathBase.Value + path;
     }
 
     public static ClaimsPrincipal PrincipalFor(User user, AccessService access)
